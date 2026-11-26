@@ -40,7 +40,7 @@ class save_preference extends external_api {
      */
     public static function execute_parameters(): external_function_parameters {
         return new external_function_parameters([
-            'key' => new external_value(PARAM_ALPHANUMEXT, 'Preference key (e.g. groupfilter.123)'),
+            'key' => new external_value(PARAM_ALPHANUMEXT, 'Preference key (e.g. groupfilter_123, no dots)'),
             'value' => new external_value(PARAM_RAW, 'Preference value as a string'),
         ]);
     }

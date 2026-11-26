@@ -22,33 +22,32 @@ Feature: Annotation tools stay responsive after a PDF zoom
     And the following config values are set as admin:
       | enable_assign | 1 | local_unifiedgrader |
 
-  # This scenario is the regression marker for the v2.5.1 → v2.5.2 sequence:
+  # This scenario is the regression marker for the v2.5.1 -> v2.5.2 sequence:
   # zoom destroys all page slots, the toolbar's _layer reference was cleared
   # for safety, and the next tool click silently no-op'd because the
-  # _initAnnotationLayer re-link branch only ran on first render. Refresh
-  # "fixed" it because the constructor rebuilt the toolbar from scratch.
-  # The data-current-tool attribute is stamped by AnnotationLayer only when
-  # the layer actually accepts the tool — distinct from the toolbar button
-  # .active class which moves regardless.
+  # re-link branch only ran on first render.
   #
-  # Tagged @local_unifiedgrader_wip because it requires a PDF submission
-  # fixture to be in place via a generator helper. The intended check is
-  # documented in the scenario steps below; the helper will replace the
-  # "I have submitted a PDF as" stub once added.
-  @local_unifiedgrader_wip
+  # The strip it drives is the unified marks strip (seg_comments); the old
+  # Fabric toolbar (data-tool="pen" and friends) is withheld from the page,
+  # so its buttons exist only inside a hidden container. The strip's pen and
+  # select/move tools dispatch to the PDF's annotation layer, and
+  # data-current-tool is stamped by AnnotationLayer only when the layer
+  # actually accepts the tool, which is distinct from the strip button's
+  # .active class, which moves regardless. The strip shows once the PDF has
+  # loaded, so the scenario waits for that before the first click.
   Scenario: Tool clicks still dispatch after the teacher zooms in
     Given I have submitted a PDF as "student1" to "Annotation PDF"
     And I log in as "teacher1"
     And I am on the Unified Grader for activity "Annotation PDF"
     And the marking panel has loaded
-    When I click on "[data-tool=\"pen\"]" "css_element"
+    And I wait until ".local-unifiedgrader-segtools:not(.d-none) [data-segtool=\"pen\"]" "css_element" exists
+    When I click on "[data-segtool=\"pen\"]" "css_element"
     Then the active annotation layer should report tool "pen"
     When I click on "[data-action=\"zoom-in\"]" "css_element"
     And I wait "1" seconds
-    And I click on "[data-tool=\"highlight\"]" "css_element"
-    Then the active annotation layer should report tool "highlight"
-    # Same again on the new text-highlight tool — it goes through the same
-    # propagation path and is most likely to expose a regression in this
-    # area because it also wires the PDF.js text layer.
-    When I click on "[data-tool=\"texthighlight\"]" "css_element"
-    Then the active annotation layer should report tool "texthighlight"
+    And I click on "[data-segtool=\"annotmove\"]" "css_element"
+    Then the active annotation layer should report tool "select"
+    # Back to the pen after the zoom: the same propagation path, and the one
+    # that a stale layer reference would silently drop.
+    When I click on "[data-segtool=\"pen\"]" "css_element"
+    Then the active annotation layer should report tool "pen"

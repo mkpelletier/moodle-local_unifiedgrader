@@ -47,16 +47,17 @@ Feature: Dash escape hatches in the overall grade input
     Then the field with xpath "//input[@data-action='grade-input']" matches value ""
     And I should not see "Exception"
 
-  @local_unifiedgrader_wip
   Scenario: Typing "--" removes the orphan submission row too
-    # Needs a step to seed an assign_submission row with status='new'
-    # (e.g. via a custom data generator step or a direct $DB write).
-    # The assertion would then verify, after refreshing, that the
-    # student shows as "Not submitted" (no orphan row left behind).
+    # The seeded row is the empty 'new' submission a teacher's stray click
+    # leaves behind. "--" reverts it, so the student reads as having handed
+    # nothing in. The header badge calls that state "No submission" (the
+    # "Not submitted" wording only exists in the status filter's options).
     Given student "student1" has an orphan submission marker for activity "Essay 1"
     When I am on the Unified Grader for activity "Essay 1"
     And the marking panel has loaded
     And I enter "--" as the overall grade
     When I reload the page
-    Then I should see "Not submitted"
+    And the marking panel has loaded
+    Then I should see "No submission" in the "[data-region='student-status-wrapper']" "css_element"
+    And the field with xpath "//input[@data-action='grade-input']" matches value ""
     And student "student1" has no submission row for activity "Essay 1"

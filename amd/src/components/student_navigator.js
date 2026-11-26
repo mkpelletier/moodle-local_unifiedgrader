@@ -1446,6 +1446,7 @@ export default class extends BaseComponent {
     _applyFilters(filterUpdates) {
         const state = this.reactive.state;
         this.reactive.dispatch('updateFilters', state.activity.cmid, filterUpdates);
+        // The key uses an underscore: save_preference rejects a dot (PARAM_ALPHANUMEXT).
         // Persist the group selection per-activity so it survives page
         // refreshes. Fire-and-forget — a failed save just means the next
         // page load falls back to the default; not worth blocking the UI.
@@ -1454,7 +1455,7 @@ export default class extends BaseComponent {
             Ajax.call([{
                 methodname: 'local_unifiedgrader_save_preference',
                 args: {
-                    key: 'groupfilter.' + state.activity.cmid,
+                    key: 'groupfilter_' + state.activity.cmid,
                     value: String(filterUpdates.group),
                 },
             }])[0].catch(() => {});

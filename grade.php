@@ -90,7 +90,7 @@ if ($groupmode != NOGROUPS) {
      */
     $savedgroup = \local_unifiedgrader\preferences_manager::get(
         $USER->id,
-        'groupfilter.' . $cm->id,
+        'groupfilter_' . $cm->id,
     );
     if ($savedgroup !== null && $savedgroup !== '') {
         $currentgroup = (string) $savedgroup;

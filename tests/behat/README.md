@@ -22,10 +22,9 @@ If a regression you're worried about can be exercised by a single
 ## What's covered
 
 Each feature file targets a specific user flow we've shipped a fix for
-and want a regression test against. Scenarios tagged `@local_unifiedgrader_wip`
-are intentional stubs that document the intended check but require
-either a new custom step or a generator helper before they can run —
-they're flagged for follow-up rather than left as broken tests.
+and want a regression test against. A scenario that is not ready to run
+can be tagged `@local_unifiedgrader_wip` and left out of the green run;
+none are tagged at the moment.
 
 | File | Critical flow |
 |---|---|
@@ -93,32 +92,13 @@ the critical tag:
 - `Unified Grader manages late penalties on this site` — skips the scenario below Moodle 5.3
 - `the following late penalty rules exist:` — site-wide `gradepenalty_duedate` tiers (`overdue by (days)`, `penalty`)
 - `late penalties are applied to "<name>"` — ticks the activity's "Apply late penalties" switch
+- `I have submitted a PDF as "<student>" to "<activity>"` — gives the student a submitted PDF (core's editpdf fixture)
+- `a marking guide is attached to "<activity>" with criteria:` — builds a marking guide (columns `shortname`, `maxscore`) with core's gradingform_guide generator
+- `student "<student>" has an orphan submission marker for activity "<activity>"` — seeds the empty `new` submission row a stray click leaves behind
+- `student "<student>" has no submission row for activity "<activity>"` — asserts no submission beyond status `new` remains
 - `Moodle adds an activity navigation footer on this site` — skips the scenario below Moodle 5.3
 
 Everything else uses core Moodle steps (`behat_general`, `behat_forms`,
 `behat_navigation`, `behat_data_generators`). Prefer extending core
 behaviour through scenarios before adding more step definitions here —
 the maintenance burden is proportional to how custom you go.
-
-## WIP scenarios — follow-up work
-
-Three scenarios are stubbed out with `@local_unifiedgrader_wip`:
-
-1. **Override survives rubric edit (grade_override.feature)** — needs
-   a `Given a marking guide is attached to "X" with criteria:` step.
-   The gradingform_guide API doesn't have a Behat generator out of the
-   box; we'd need a custom step that calls
-   `gradingform_guide_controller::update_definition()` with a definition
-   built from the table data. ~30 lines.
-2. **`--` removes orphan submission (grade_reset.feature)** — needs a
-   step to seed an `assign_submission` row with `status='new'` plus an
-   assertion step that the row is gone. Either custom generator or
-   direct `$DB` write.
-3. **Group filter persistence (group_filter.feature)** — needs a step
-   that interacts with the multi-select group dropdown (`student_navigator.js`).
-   Once the dropdown DOM is stable, `When I select group "X" in the
-   navigator` is a thin wrapper around `behat_general::i_click_on`.
-
-Pick these up when they become important enough to justify the step
-definitions. Until then, the WIP tag keeps them in the file as
-documentation of intent without contaminating the green run.

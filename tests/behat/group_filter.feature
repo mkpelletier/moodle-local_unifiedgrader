@@ -40,19 +40,22 @@ Feature: Group filter defaults to the teacher's group and persists across refres
     Then I should see "Stu A1"
     And I should not see "Stu B1"
 
-  @local_unifiedgrader_wip
   Scenario: Changing the group filter persists across page reload
-    # The exact DOM selectors for the multi-select group dropdown
-    # depend on student_navigator.js's render — needs a custom step
-    # like `When I select group "Group B" in the navigator` once the
-    # selector is finalised.
+    # Changing the filter reloads the participant list, but it does not move
+    # the open student: the header keeps showing the current student until
+    # the teacher navigates. So the immediate effect is checked in the
+    # participant list inside the (collapsed by default) filter panel.
     When I am on the Unified Grader for activity "Essay 1"
     And the marking panel has loaded
     And I select group "Group B" in the navigator
-    Then I should see "Stu B1"
-    And I should not see "Stu A1"
+    And I click on "[data-action='toggle-filters']" "css_element"
+    Then I should see "Stu B1" in the "[data-region='participant-list']" "css_element"
+    And I should not see "Stu A1" in the "[data-region='participant-list']" "css_element"
     When I reload the page
     And the marking panel has loaded
-    # Persistence: the same group stays selected after refresh.
-    Then I should see "Stu B1"
-    And I should not see "Stu A1"
+    # Persistence: the same group stays selected after refresh. The URL now
+    # carries the open student (userid=), so the header still names that
+    # student; the filter button and the participant list show the filter.
+    When I click on "[data-action='toggle-filters']" "css_element"
+    Then I should see "Group B" in the "[data-action='group-dropdown-toggle']" "css_element"
+    And I should not see "Stu A1" in the "[data-region='participant-list']" "css_element"

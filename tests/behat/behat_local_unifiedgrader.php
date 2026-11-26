@@ -154,11 +154,12 @@ class behat_local_unifiedgrader extends behat_base {
         $value = $this->unescape_argument($value);
         $node = $this->find('css', '[data-action="grade-input"]');
         $node->setValue($value);
-        // Force a focusout — most reliable cross-browser way is to focus
-        // a different element. The save button is always present.
-        $this->execute('behat_general::i_click_on', [
-            '[data-region="marking-content"]', 'css_element',
-        ]);
+        // Force a focusout by blurring the input. This used to click the middle
+        // of the marking content to move focus, but that click can land on a
+        // collapsible section header (the marking guide's, with a guide
+        // attached), folding the section and leaving later steps unable to
+        // reach its inputs.
+        $this->evaluate_script('document.activeElement && document.activeElement.blur();');
         // The focusout starts an autosave. Returning before it lands leaves the
         // next step racing it: a scenario that reloads immediately afterwards
         // reads whatever the server had before the save, which surfaces as the
@@ -877,5 +878,175 @@ class behat_local_unifiedgrader extends behat_base {
             }
         }
         throw new Exception("No assignment, forum or quiz named '{$activityname}' found");
+    }
+
+    /**
+     * Load an assignment by name as an assign object.
+     *
+     * @param string $name Assignment name.
+     * @return \assign
+     */
+    protected function get_assign_by_name(string $name): \assign {
+        global $CFG;
+        require_once($CFG->dirroot . '/mod/assign/locallib.php');
+        $cmid = $this->get_supported_cmid_by_name($name);
+        [$course, $cm] = get_course_and_cm_from_cmid($cmid, 'assign');
+        return new \assign(\context_module::instance($cm->id), $cm, $course);
+    }
+
+    /**
+     * Give a student a submitted PDF on an assignment.
+     *
+     * Uses core's editpdf fixture so the file is a real, renderable PDF, and
+     * records the submission the way a student's save would (submission row,
+     * file, assignsubmission_file count).
+     *
+     * Example:
+     *   Given I have submitted a PDF as "student1" to "Annotation PDF"
+     *
+     * @Given /^I have submitted a PDF as "(?P<student>[^"]+)" to "(?P<activity>(?:[^"]|\\")*)"$/
+     * @param string $student Student username.
+     * @param string $activity Assignment name.
+     */
+    public function i_have_submitted_a_pdf_as(string $student, string $activity): void {
+        global $DB, $CFG;
+        $activity = $this->unescape_argument($activity);
+        $assign = $this->get_assign_by_name($activity);
+        $studentrec = $DB->get_record('user', ['username' => $student], '*', MUST_EXIST);
+
+        $plugin = $assign->get_submission_plugin_by_type('file');
+        if (!$plugin->is_enabled()) {
+            $plugin->enable();
+        }
+
+        $submission = $assign->get_user_submission($studentrec->id, true, 0);
+        $submission->status = ASSIGN_SUBMISSION_STATUS_SUBMITTED;
+        $submission->timemodified = time();
+        $submission->latest = 1;
+        $DB->update_record('assign_submission', $submission);
+
+        $fixture = $CFG->dirroot . '/mod/assign/feedback/editpdf/tests/fixtures/submission.pdf';
+        get_file_storage()->create_file_from_pathname([
+            'contextid' => $assign->get_context()->id,
+            'component' => 'assignsubmission_file',
+            'filearea' => ASSIGNSUBMISSION_FILE_FILEAREA,
+            'itemid' => $submission->id,
+            'filepath' => '/',
+            'filename' => 'submission.pdf',
+            'userid' => $studentrec->id,
+        ], $fixture);
+
+        $record = $DB->get_record('assignsubmission_file', ['submission' => $submission->id]);
+        if ($record) {
+            $record->numfiles = 1;
+            $DB->update_record('assignsubmission_file', $record);
+        } else {
+            $DB->insert_record('assignsubmission_file', (object) [
+                'assignment' => $assign->get_instance()->id,
+                'submission' => $submission->id,
+                'numfiles' => 1,
+            ]);
+        }
+    }
+
+    /**
+     * Attach a marking guide to an assignment.
+     *
+     * The table has the columns shortname and maxscore; description columns
+     * are optional. Core's gradingform_guide generator builds the definition.
+     *
+     * Example:
+     *   Given a marking guide is attached to "Essay 1" with criteria:
+     *     | shortname     | maxscore |
+     *     | Argumentation | 10       |
+     *
+     * @Given /^a marking guide is attached to "(?P<activity>(?:[^"]|\\")*)" with criteria:$/
+     * @param string $activity Assignment name.
+     * @param \Behat\Gherkin\Node\TableNode $table Criteria rows.
+     */
+    public function a_marking_guide_is_attached_to_with_criteria(
+        string $activity,
+        \Behat\Gherkin\Node\TableNode $table
+    ): void {
+        global $CFG, $USER;
+        require_once($CFG->dirroot . '/grade/grading/lib.php');
+        $activity = $this->unescape_argument($activity);
+        $assign = $this->get_assign_by_name($activity);
+
+        $criteria = [];
+        foreach ($table->getHash() as $row) {
+            $criteria[$row['shortname']] = [
+                'description' => $row['description'] ?? 'Description of ' . $row['shortname'],
+                'descriptionmarkers' => $row['descriptionmarkers'] ?? 'Marker notes for ' . $row['shortname'],
+                'maxscore' => (float) $row['maxscore'],
+            ];
+        }
+
+        // The generator needs a real user in the session; the browser session is separate.
+        $previoususer = $USER;
+        \core\session\manager::set_user(get_admin());
+        try {
+            $generator = \testing_util::get_data_generator()->get_plugin_generator('gradingform_guide');
+            $generator->create_instance(
+                $assign->get_context(),
+                'mod_assign',
+                'submissions',
+                'Behat marking guide',
+                'Behat marking guide description',
+                $criteria
+            );
+        } finally {
+            \core\session\manager::set_user($previoususer);
+        }
+    }
+
+    /**
+     * Seed an orphan submission marker: a 'new' submission row for a student
+     * who never submitted anything, as left behind by a teacher touching the
+     * marking panel for a non-submitter.
+     *
+     * Example:
+     *   Given student "student1" has an orphan submission marker for activity "Essay 1"
+     *
+     * @Given /^student "(?P<student>[^"]+)" has an orphan submission marker for activity "(?P<activity>(?:[^"]|\\")*)"$/
+     * @param string $student Student username.
+     * @param string $activity Assignment name.
+     */
+    public function student_has_an_orphan_submission_marker(string $student, string $activity): void {
+        global $DB;
+        $activity = $this->unescape_argument($activity);
+        $assign = $this->get_assign_by_name($activity);
+        $studentrec = $DB->get_record('user', ['username' => $student], '*', MUST_EXIST);
+        $submission = $assign->get_user_submission($studentrec->id, true, 0);
+        if ($submission->status !== ASSIGN_SUBMISSION_STATUS_NEW) {
+            $submission->status = ASSIGN_SUBMISSION_STATUS_NEW;
+            $DB->update_record('assign_submission', $submission);
+        }
+    }
+
+    /**
+     * Assert a student has no submission that counts as work handed in, i.e.
+     * no assign_submission row in any status other than 'new'.
+     *
+     * Example:
+     *   And student "student1" has no submission row for activity "Essay 1"
+     *
+     * @Then /^student "(?P<student>[^"]+)" has no submission row for activity "(?P<activity>(?:[^"]|\\")*)"$/
+     * @param string $student Student username.
+     * @param string $activity Assignment name.
+     */
+    public function student_has_no_submission_row(string $student, string $activity): void {
+        global $DB;
+        $activity = $this->unescape_argument($activity);
+        $assign = $this->get_assign_by_name($activity);
+        $studentrec = $DB->get_record('user', ['username' => $student], '*', MUST_EXIST);
+        $rows = $DB->get_records_select(
+            'assign_submission',
+            'assignment = :a AND userid = :u AND status <> :new',
+            ['a' => $assign->get_instance()->id, 'u' => $studentrec->id, 'new' => ASSIGN_SUBMISSION_STATUS_NEW]
+        );
+        if ($rows) {
+            throw new Exception("Student '{$student}' still has a submission row for '{$activity}'");
+        }
     }
 }

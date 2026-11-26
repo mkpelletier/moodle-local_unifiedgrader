@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.0.7 (2026112601)
+
+### Fixed
+
+- The group filter now remembers the teacher's choice across page reloads. The grader saved it under a key containing a dot, which the preference web service rejects, so the save failed silently and the grader always reopened on the teacher's own group. The key is now `groupfilter_<cmid>`; a previously chosen filter (never actually stored) is not carried over.
+- Behat: added the missing steps for the marking guide, orphan submission and PDF submission scenarios, and corrected scenarios that checked text the grader never shows (the group filter, the "--" reset and the annotation toolbar). The grade entry step now blurs the input instead of clicking the middle of the marking panel, which could fold the marking guide.
+
 ## v3.0.6 (2026112600)
 
 ### New: other plugins can add a panel to the grader

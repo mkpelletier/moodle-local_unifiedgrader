@@ -19,7 +19,7 @@
  *
  * Backs the `local_unifiedgrader_prefs` table — one row per user, JSON
  * blob of key→value preferences. Keys are scoped freely by the caller
- * (e.g. `groupfilter.<cmid>` for the per-activity group filter so a
+ * (e.g. `groupfilter_<cmid>` for the per-activity group filter so a
  * teacher's group choice on assignment A doesn't bleed into assignment B).
  *
  * @package    local_unifiedgrader
