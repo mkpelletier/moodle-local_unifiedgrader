@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.6 (2026112600)
+
+### New: other plugins can add a panel to the grader
+
+- A plugin can add a titled, collapsible card under the marking form through the new `\local_unifiedgrader\hook\grader_panels` hook. Nothing changes on a site where no plugin does.
+- The panel is built in the browser by the plugin's own AMD module, which is told which student (and which quiz attempt) is on screen each time that changes. A panel that fails shows "This panel could not load." in its own card; the grader keeps working.
+- New browser API `local_unifiedgrader/grader_api`: `canInsertFeedback()`, `insertFeedback(text, {mode})` and `getCurrentStudent()`. Inserting feedback marks it as unsaved, like typing, and never saves it.
+- The submission data service now also returns the quiz attempt id (`attemptid`), so a panel knows which attempt is on screen.
+- A plugin that throws while adding its panel is logged as a debugging message, and the grader opens without extra panels.
+- Developer notes: "For developers: adding a grader panel" in the README, and a short section in the in-app help (Plugins).
+
 ## v3.0.5 (2026111600)
 
 ### Fixed: a grade saved after grades were posted skipped Friction Feedback

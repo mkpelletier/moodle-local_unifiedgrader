@@ -31,6 +31,7 @@ import SegComments from 'local_unifiedgrader/components/seg_comments';
 import StudentNavigator from 'local_unifiedgrader/components/student_navigator';
 import SubmissionComments from 'local_unifiedgrader/components/submission_comments';
 import PostGradesToggle from 'local_unifiedgrader/components/post_grades_toggle';
+import * as ExtPanels from 'local_unifiedgrader/ext_panels';
 import Ajax from 'core/ajax';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
@@ -155,6 +156,8 @@ export const init = (containerId) => {
             timecreated: 0,
             timemodified: 0,
             attemptnumber: 0,
+            // Quizzes only: the quiz attempt id (0 elsewhere).
+            attemptid: 0,
             attempts: [],
             plagiarismlinks: [],
         },
@@ -326,6 +329,9 @@ export const init = (containerId) => {
             reactive: reactiveInstance,
         });
     }
+
+    // Panels added by other plugins (grader_panels hook), and the public grader_api.
+    ExtPanels.init(container, reactiveInstance);
 
     // Load the first student's data, then check for cached recovery data.
     if (userid) {

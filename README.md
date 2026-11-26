@@ -62,6 +62,46 @@ None of these is required. Each is detected when needed, and its part of the int
 
 `quizaccess_duedate` is legacy. Moodle 5.3 has the quiz due date in core, and the plugin ignores the access rule there. Before uninstalling it on an upgraded site, let the `migrate_penalties` task run once (or run `php local/unifiedgrader/cli/migrate_penalties.php`).
 
+## For developers: adding a grader panel
+
+Another plugin can add a collapsible card to the marking side of the grader with the `\local_unifiedgrader\hook\grader_panels` hook. Register a callback in `db/hooks.php`:
+
+```php
+$callbacks = [
+    [
+        'hook' => \local_unifiedgrader\hook\grader_panels::class,
+        'callback' => [\local_example\hook_callbacks::class, 'grader_panels'],
+    ],
+];
+```
+
+```php
+public static function grader_panels(\local_unifiedgrader\hook\grader_panels $hook): void {
+    if ($hook->get_activitytype() !== 'assign'
+            || !has_capability('local/example:view', $hook->get_context(), $hook->get_viewerid())) {
+        return;
+    }
+    $hook->add_panel('local_example_notes', get_string('panel_title', 'local_example'), 'local_example/grader_panel', ['limit' => 3]);
+}
+```
+
+`add_panel($id, $title, $amdmodule, $args)`: the id is unique, lower case letters, digits and underscores; the title is plain text; the module is an AMD module name. The hook also offers `get_context()`, `get_cm()`, `get_activitytype()` (assign, forum, quiz, bbb) and `get_viewerid()`. A callback that throws is ignored and the grader still loads.
+
+The AMD module exports two functions:
+
+```js
+export const init = (container, {cmid, args}) => { /* once; build the markup inside container */ };
+export const setStudent = (container, {cmid, userid, attemptid, activitytype}) => { /* on every student change */ };
+```
+
+`container` is the card body; escape anything you put in it. `attemptid` is the quiz attempt id for quizzes and 0 otherwise. A module that fails to load or throws shows "This panel could not load." in its own card.
+
+To work with the feedback editor, import `local_unifiedgrader/grader_api`:
+
+- `canInsertFeedback()` returns true when the editor is available and editable for the current student.
+- `insertFeedback(text, {mode: 'append' | 'replace'})` returns a promise that resolves to true when the plain text was put in the editor (escaped, blank lines become paragraphs). It marks the feedback as unsaved like typing does, and never saves. `replace` asks the teacher first when the editor already holds text.
+- `getCurrentStudent()` returns `{cmid, userid, attemptid}`.
+
 ## Installation
 
 1. Extract the plugin to `local/unifiedgrader` in your Moodle code (`public/local/unifiedgrader` on Moodle 5.3).

@@ -18,6 +18,8 @@
     * canmanagenotes - bool - Can create/edit teacher notes
     * issimplegrading - bool - Whether using simple grading
     * uniqid - string - Unique ID for this instance
+    * hasextpanels - bool - Whether other plugins added grader panels
+    * extpanels - array - Panels from the grader_panels hook (id, title, amdmodule, argsjson)
 
     Example context (json):
     {
@@ -68,7 +70,9 @@
         "frictionsitedefault": false,
         "frictionapplies": false,
         "frictiontitle": "Friction feedback: off (site default)",
-        "showschedulepost": true
+        "showschedulepost": true,
+        "hasextpanels": true,
+        "extpanels": [{"id": "example", "title": "Example panel", "amdmodule": "local_example/panel", "argsjson": "{}"}]
     }
 }}
 <div id="{{uniqid}}-unifiedgrader"
@@ -377,6 +381,7 @@
 
                 <div class="flex-grow-1 overflow-auto" data-region="marking-panel">
                     {{> local_unifiedgrader/marking_panel }}
+                    {{> local_unifiedgrader/ext_panels }}
                 </div>
             </div>
 

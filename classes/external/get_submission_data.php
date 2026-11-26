@@ -152,6 +152,7 @@ class get_submission_data extends external_api {
                 0,
             ),
             'attemptnumber' => new external_value(PARAM_INT, 'Attempt number'),
+            'attemptid' => new external_value(PARAM_INT, 'Quiz attempt id (0 for other activity types)', VALUE_DEFAULT, 0),
             'commentcount' => new external_value(PARAM_INT, 'Number of submission comments', VALUE_DEFAULT, 0),
             'locked' => new external_value(PARAM_BOOL, 'Whether submission changes are locked', VALUE_DEFAULT, false),
             'plagiarismlinks' => new external_multiple_structure(

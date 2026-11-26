@@ -388,6 +388,7 @@ class quiz_adapter extends base_adapter {
             // islate logic for the student-list red dot.
             'submittedat' => $timefinish,
             'attemptnumber' => (int) $attempt->attempt,
+            'attemptid' => (int) $attempt->id,
             'commentcount' => submission_comment_manager::count_comments($this->cm->id, $userid),
         ];
     }

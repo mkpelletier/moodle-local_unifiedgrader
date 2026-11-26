@@ -1,0 +1,66 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_unifiedgrader/ext_panels
+
+    Panels that other plugins add to the marking side of the grader, one
+    collapsible card each. Each card body is handed to the plugin's AMD module
+    by ext_panels.js. Renders nothing when there are no panels.
+
+    Context variables required:
+    * uniqid - string - Unique ID for this grader instance
+    * hasextpanels - bool - Whether there are any panels
+    * extpanels - array - Panels, each with id, title, amdmodule and argsjson
+
+    Example context (json):
+    {
+        "uniqid": "abc123",
+        "hasextpanels": true,
+        "extpanels": [
+            {"id": "example", "title": "Example panel", "amdmodule": "local_example/panel", "argsjson": "{}"}
+        ]
+    }
+}}
+{{#hasextpanels}}
+<div class="px-3 pb-3 local-unifiedgrader-extpanels" data-region="ug-extpanels">
+    {{#extpanels}}
+    <section class="card mb-3 local-unifiedgrader-extpanel"
+             data-region="ug-extpanel"
+             data-panelid="{{id}}"
+             aria-labelledby="{{uniqid}}-extpanel-{{id}}-title">
+        <h6 class="card-header py-2 mb-0" id="{{uniqid}}-extpanel-{{id}}-title">
+            <button type="button"
+                    class="btn btn-link p-0 w-100 d-flex justify-content-between align-items-center text-start text-decoration-none fw-bold"
+                    data-bs-toggle="collapse"
+                    data-bs-target="#{{uniqid}}-extpanel-{{id}}-body"
+                    aria-expanded="true"
+                    aria-controls="{{uniqid}}-extpanel-{{id}}-body">
+                <span>{{title}}</span>
+                <i class="fa fa-chevron-down collapse-icon" aria-hidden="true"></i>
+            </button>
+        </h6>
+        <div id="{{uniqid}}-extpanel-{{id}}-body" class="collapse show">
+            <div class="card-body local-unifiedgrader-extpanel-body"
+                 data-region="ug-extpanel-body"
+                 data-panelid="{{id}}"
+                 data-module="{{amdmodule}}"
+                 data-args="{{argsjson}}"></div>
+        </div>
+    </section>
+    {{/extpanels}}
+</div>
+{{/hasextpanels}}
