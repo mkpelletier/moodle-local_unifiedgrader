@@ -2,7 +2,7 @@
 
 One marking screen for Moodle assignments, forums, quizzes and BigBlueButton sessions: the student's work on the left, the grade and feedback on the right. Grades go to the normal Moodle gradebook.
 
-Release 3.0.0. Developed and documented on **Moodle 5.3**.
+Release 3.0.8. Developed and documented on **Moodle 5.3**.
 
 Full documentation ships with the plugin: open the **?** button in the grader, or go to `/local/unifiedgrader/help.php`. It has separate parts for teachers, students, administrators and developers, with screenshots.
 
@@ -23,6 +23,7 @@ Full documentation ships with the plugin: open the **?** button in the grader, o
 - Numeric and scale grades, rubrics and marking guides, with an optional manual override
 - Rich-text feedback with images and recorded audio or video, and feedback files
 - Comment library with tags, course codes, shared comments and site-wide defaults
+- Other plugins can add a panel beside the marking form and, read-only, use the comment library: Teach Assist suggests saved comments that fit each criterion
 - Private teacher notes, and a message thread with the student on each piece of work
 - Auto-save, with an offline queue and recovery of unsaved changes
 
