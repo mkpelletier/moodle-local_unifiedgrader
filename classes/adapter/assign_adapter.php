@@ -2459,6 +2459,11 @@ class assign_adapter extends base_adapter {
             $existingpdf->delete();
         }
 
+        // It failed a moment ago: show the text at once instead of waiting for it to fail again.
+        if (\local_unifiedgrader\conversion_failures::is_failing($submission)) {
+            return null;
+        }
+
         // Build a full HTML document for conversion.
         $html = '<!DOCTYPE html><html><head>'
             . '<meta charset="utf-8">'
@@ -2483,6 +2488,7 @@ class assign_adapter extends base_adapter {
         }
 
         $htmlfile = null;
+        $started = microtime(true);
         try {
             // Store the HTML as a temporary file for the converter. This create
             // is inside the try so a concurrent grader request that already
@@ -2517,6 +2523,10 @@ class assign_adapter extends base_adapter {
             }
 
             if ($conversion->get('status') !== \core_files\conversion::STATUS_COMPLETE) {
+                // One that is still running is not a failure: the next look may find it ready.
+                if ($conversion->get('status') === \core_files\conversion::STATUS_FAILED) {
+                    \local_unifiedgrader\conversion_failures::remember($submission, microtime(true) - $started);
+                }
                 return null;
             }
 
@@ -2543,6 +2553,11 @@ class assign_adapter extends base_adapter {
                 'local_unifiedgrader: online-text PDF conversion failed: ' . $e->getMessage(),
                 DEBUG_DEVELOPER,
             );
+            // A quick exception may only be two requests meeting; a slow one will be slow again.
+            $seconds = microtime(true) - $started;
+            if ($seconds >= \local_unifiedgrader\conversion_failures::SLOW) {
+                \local_unifiedgrader\conversion_failures::remember($submission, $seconds);
+            }
             return null;
         } finally {
             // Always remove the temp HTML, even if conversion threw, so it can

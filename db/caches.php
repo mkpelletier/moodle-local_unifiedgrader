@@ -38,6 +38,14 @@ $definitions = [
         'staticacceleration' => true,
         'staticaccelerationsize' => 100,
     ],
+    // That turning online text into a PDF failed (conversion_failures). Five
+    // minutes: long enough to spare the markers, short enough to recover alone.
+    'conversionfailures' => [
+        'mode' => cache_store::MODE_APPLICATION,
+        'simplekeys' => true,
+        'simpledata' => true,
+        'ttl' => 300,
+    ],
     // Whether a forum is a news forum (forum_helper). Keyed by course module
     // ID; 1 or 0.
     'newsforum' => [

@@ -132,6 +132,7 @@ $string['bbb_session_label_prefix'] = 'Session:';
 $string['bbb_session_unmatched'] = 'Session (no recording)';
 $string['bbb_view_full_analytics'] = 'View full analytics';
 $string['bbb_view_full_analytics_help'] = 'Open the BigBlueButton Statistics dashboard for this session in a new tab — full per-attendee timeline, polls, and engagement breakdown.';
+$string['cachedef_conversionfailures'] = 'Online text that could not be turned into a PDF';
 $string['cachedef_libraryaccess'] = 'Who may use the comment library';
 $string['cachedef_newsforum'] = 'Which forums are news forums';
 $string['cachedef_penaltyswitch'] = 'Whether late penalties apply to each activity';

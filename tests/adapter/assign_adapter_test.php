@@ -16,6 +16,8 @@
 
 namespace local_unifiedgrader\adapter;
 
+use local_unifiedgrader\conversion_failures;
+
 /**
  * Tests for the assign_adapter class.
  *
@@ -291,6 +293,79 @@ final class assign_adapter_test extends \advanced_testcase {
             'filearea' => 'onlinetextpdf',
             'filename' => 'onlinetext.html',
         ]), 'The temp conversion HTML must never be left orphaned.');
+    }
+
+    /**
+     * A conversion that failed is not tried again for a while, unless the submission changes. The text is shown all the same.
+     */
+    public function test_failed_onlinetext_conversion_is_remembered(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('onlinetext_as_pdf', 1, 'local_unifiedgrader');
+        $s = $this->create_scenario();
+        $studentid = (int) $s->scenario->students[0]->id;
+        $this->setUser($s->scenario->students[0]);
+        $this->getDataGenerator()->get_plugin_generator('local_unifiedgrader')
+            ->create_assign_submission($s->scenario->activity, $studentid, '<p>My essay.</p>');
+        $this->setUser($s->scenario->teacher);
+        $submission = $DB->get_record('assign_submission', ['userid' => $studentid, 'latest' => 1]);
+
+        $this->assertFalse(conversion_failures::is_failing($submission));
+        $this->assertStringContainsString('My essay.', $s->adapter->get_submission_data($studentid)['onlinetext']);
+        $this->assertTrue(conversion_failures::is_failing($submission));
+
+        // Not tried: a try would leave a new conversion record behind.
+        $tries = $DB->count_records('file_conversion');
+        $data = $s->adapter->get_submission_data($studentid);
+        $this->assertSame($tries, $DB->count_records('file_conversion'));
+        $this->assertStringContainsString('My essay.', $data['onlinetext']);
+        $this->assertSame([], $data['files']);
+
+        // Another version of the submission is tried.
+        $submission->timemodified++;
+        $this->assertFalse(conversion_failures::is_failing($submission));
+        conversion_failures::forget();
+        $s->adapter->get_submission_data($studentid);
+        $this->assertSame($tries + 1, $DB->count_records('file_conversion'));
+    }
+
+    /**
+     * Only a slow failure stands for every submission: it means that the conversion server is out of reach.
+     */
+    public function test_slow_conversion_failure_spares_other_submissions(): void {
+        $this->resetAfterTest();
+        $one = (object) ['id' => 1, 'timemodified' => 100];
+        $two = (object) ['id' => 2, 'timemodified' => 100];
+        conversion_failures::remember($one, 0.2);
+        $this->assertTrue(conversion_failures::is_failing($one));
+        $this->assertFalse(conversion_failures::is_failing($two));
+        conversion_failures::remember($one, conversion_failures::SLOW);
+        $this->assertTrue(conversion_failures::is_failing($two));
+        conversion_failures::forget();
+        $this->assertFalse(conversion_failures::is_failing($one));
+        $this->assertFalse(conversion_failures::is_failing($two));
+    }
+
+    /**
+     * A PDF that was made earlier is still shown while conversions fail.
+     */
+    public function test_existing_onlinetext_pdf_is_shown_while_conversion_fails(): void {
+        global $DB;
+        $this->resetAfterTest();
+        set_config('onlinetext_as_pdf', 1, 'local_unifiedgrader');
+        $s = $this->create_scenario();
+        $studentid = (int) $s->scenario->students[0]->id;
+        $this->setUser($s->scenario->students[0]);
+        $this->getDataGenerator()->get_plugin_generator('local_unifiedgrader')
+            ->create_assign_submission($s->scenario->activity, $studentid, '<p>My essay.</p>');
+        $this->setUser($s->scenario->teacher);
+        $submission = $DB->get_record('assign_submission', ['userid' => $studentid, 'latest' => 1]);
+        get_file_storage()->create_file_from_string([
+            'contextid' => \context_module::instance($s->scenario->activity->cmid)->id, 'component' => 'local_unifiedgrader',
+            'filearea' => 'onlinetextpdf', 'itemid' => $submission->id, 'filepath' => '/', 'filename' => 'onlinetext.pdf',
+        ], '%PDF-1.4');
+        conversion_failures::remember($submission, conversion_failures::SLOW);
+        $this->assertCount(1, $s->adapter->get_submission_data($studentid)['files']);
     }
 
     /**

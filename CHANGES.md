@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.0.9 (2026120101)
+
+### Fixed: a long wait at every student when the document conversion server is down
+
+- With "Render online text as PDF" on and the conversion server out of reach, every change of student waited for the conversion to fail (10 seconds with Flask soffice). A failed conversion is now remembered for five minutes, and the online text is shown at once. A slow failure is taken to be about the server, so other students do not wait either.
+- A PDF made earlier is still shown, an edited submission is tried again, and "retry" on a PDF clears what was remembered. Until the server is back, online text cannot be annotated, as on a site without a converter.
+
 ## v3.0.8 (2026120100)
 
 ### New: other plugins can read the comment library

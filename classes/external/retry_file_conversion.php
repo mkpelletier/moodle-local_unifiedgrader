@@ -91,6 +91,8 @@ class retry_file_conversion extends external_api {
             && $file->get_filearea() === 'onlinetextpdf'
         ) {
             $file->delete();
+            // The marker asked for another try, so an earlier failure does not count.
+            \local_unifiedgrader\conversion_failures::forget();
             return ['success' => true, 'path' => 'onlinetext'];
         }
 

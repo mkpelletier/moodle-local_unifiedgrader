@@ -2,7 +2,7 @@
 
 One marking screen for Moodle assignments, forums, quizzes and BigBlueButton sessions: the student's work on the left, the grade and feedback on the right. Grades go to the normal Moodle gradebook.
 
-Release 3.0.8. Developed and documented on **Moodle 5.3**.
+Release 3.0.9. Developed and documented on **Moodle 5.3**.
 
 Full documentation ships with the plugin: open the **?** button in the grader, or go to `/local/unifiedgrader/help.php`. It has separate parts for teachers, students, administrators and developers, with screenshots.
 
