@@ -100,7 +100,19 @@ To work with the feedback editor, import `local_unifiedgrader/grader_api`:
 
 - `canInsertFeedback()` returns true when the editor is available and editable for the current student.
 - `insertFeedback(text, {mode: 'append' | 'replace'})` returns a promise that resolves to true when the plain text was put in the editor (escaped, blank lines become paragraphs). It marks the feedback as unsaved like typing does, and never saves. `replace` asks the teacher first when the editor already holds text.
+- `insertFeedback()` also takes `heading` (plain text; the text goes under that heading, which is added once) and `expect` (`{cmid, userid, attemptid}`; nothing is inserted when another student is on screen). `API_VERSION` is 2 or more when they are supported.
 - `getCurrentStudent()` returns `{cmid, userid, attemptid}`.
+
+## For developers: reading the comment library
+
+`\local_unifiedgrader\api\comment_library_reader` is a stable, read-only API:
+
+- `can_use(int $userid)`: whether the user may use the library.
+- `get_visible(int $userid, int $courseid, bool $shared = false)`: the comments the user is offered in the course, as `library_comment` values (id, content, tags, coursecode, shared, ownerid, ownertype, timemodified). `$shared` adds comments shared by colleagues for the same course code or for every course, when the user holds `local/unifiedgrader:sharecomments`.
+- `get_tags(int $userid, int $courseid)` and `get_coursecode(int $courseid)`: what a plugin needs to offer the existing `local_unifiedgrader_save_library_comment` web service.
+- `existing_ids(array $ids)`: which comments still exist.
+
+Saving stays with the web services, on an explicit action of the teacher.
 
 ## Installation
 

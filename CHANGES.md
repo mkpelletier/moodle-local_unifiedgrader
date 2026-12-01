@@ -1,5 +1,16 @@
 # Changelog
 
+## v3.0.8 (2026120100)
+
+### New: other plugins can read the comment library
+
+- New read-only PHP API `\local_unifiedgrader\api\comment_library_reader`: the comments a given user is offered in a given course, with the library's own rules (own comments for the course code, universal comments and system defaults; on request, comments shared by colleagues for that course code). Nothing changes in the grader itself.
+- Browser API `local_unifiedgrader/grader_api` (version 2): `insertFeedback()` takes a `heading`, to group text under a heading in the feedback editor, and `expect`, to refuse the text when another student is on screen. Existing calls work as before.
+
+### Fixed
+
+- Saving a library comment accepted any tag id, including another teacher's. Only the teacher's own tags and system tags are kept.
+
 ## v3.0.7 (2026112601)
 
 ### Fixed

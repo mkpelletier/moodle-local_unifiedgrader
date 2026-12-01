@@ -18,7 +18,8 @@
  *
  * Stable contract:
  *  - canInsertFeedback(): is the feedback editor available for the current student.
- *  - insertFeedback(text, {mode}): put plain text into the feedback editor, unsaved.
+ *  - API_VERSION: goes up when something is added. 2 added heading and expect.
+ *  - insertFeedback(text, {mode, heading, expect}): put plain text into the feedback editor, unsaved.
  *  - getCurrentStudent(): {cmid, userid, attemptid} of the student on screen.
  *
  * Nothing here saves. A teacher saves with the grader's own Save button.
@@ -38,6 +39,9 @@ const FEEDBACK_INPUT = '[data-action="feedback-input"]';
 const FEEDBACK_COLLAPSE = '[data-region="feedback-collapse"]';
 const FEEDBACK_EDITOR_WRAPPER = '[data-region="feedback-editor-wrapper"]';
 const EDIT_FEEDBACK_BTN = '[data-action="edit-feedback"]';
+
+/** @type {number} The version of this API. */
+export const API_VERSION = 2;
 
 /** @type {object|null} The grader's reactive instance, set by registerGrader(). */
 let reactive = null;
@@ -96,6 +100,57 @@ export const canInsertFeedback = () => {
         return false;
     }
     return true;
+};
+
+/**
+ * Whether the student on screen is the one a plugin drew its panel for.
+ *
+ * @param {{cmid: number, userid: number, attemptid: number}} [expect] The student expected; none means any.
+ * @return {boolean}
+ */
+const isExpected = (expect) => {
+    if (!expect) {
+        return true;
+    }
+    const current = getCurrentStudent();
+    return ['cmid', 'userid', 'attemptid'].every((key) => expect[key] === undefined || Number(expect[key]) === current[key]);
+};
+
+/**
+ * Whether an element is a heading line: a heading element, or a paragraph that is only bold text.
+ *
+ * @param {Element} element The element.
+ * @return {boolean}
+ */
+const isHeading = (element) => /^H[1-6]$/.test(element.tagName) || (element.tagName === 'P'
+    && element.children.length === 1 && element.firstElementChild.tagName === 'STRONG'
+    && element.textContent.trim() === element.firstElementChild.textContent.trim());
+
+/**
+ * Add HTML to editor content under a heading: after what the heading already has, or with a new heading at the end.
+ *
+ * @param {string} existing The editor content.
+ * @param {string} html The HTML to add.
+ * @param {string} heading The heading, plain text on one line; empty for none.
+ * @return {string}
+ */
+const addUnderHeading = (existing, html, heading) => {
+    const base = isEmptyHtml(existing) ? '' : existing;
+    if (heading === '') {
+        return base + html;
+    }
+    // DOMParser builds an inert document: nothing loads and no handler runs.
+    const body = new DOMParser().parseFromString(base, 'text/html').body;
+    const match = Array.from(body.children).find((el) => isHeading(el) && el.textContent.trim() === heading);
+    if (!match) {
+        return base + textToHtml(heading).replace('<p>', '<p><strong>').replace('</p>', '</strong></p>') + html;
+    }
+    let last = match;
+    while (last.nextElementSibling && !isHeading(last.nextElementSibling)) {
+        last = last.nextElementSibling;
+    }
+    last.insertAdjacentHTML('afterend', html);
+    return body.innerHTML;
 };
 
 /**
@@ -164,13 +219,19 @@ const openFeedbackEditor = () => {
  * mode the teacher is asked first when the editor already holds text.
  *
  * @param {string} text Plain text to insert.
- * @param {{mode: string}} [options] mode is 'append' (default) or 'replace'.
+ * @param {object} [options] Options.
+ * @param {string} [options.mode] 'append' (default) or 'replace'.
+ * @param {string} [options.heading] Plain text heading to put the text under. It is added once; later text with the same
+ *     heading goes below what it already holds.
+ * @param {object} [options.expect] The student the text is for, as getCurrentStudent() gives it. Nothing is inserted when
+ *     another student is on screen.
  * @return {Promise<boolean>} True when the text was inserted; false when it could not be or the teacher declined.
  */
 export const insertFeedback = async(text, options = {mode: 'append'}) => {
     const mode = options?.mode === 'replace' ? 'replace' : 'append';
     const html = textToHtml(text ?? '');
-    if (html === '' || !canInsertFeedback()) {
+    const heading = String(options?.heading ?? '').replace(/\s+/g, ' ').trim();
+    if (html === '' || !canInsertFeedback() || !isExpected(options?.expect)) {
         return false;
     }
 
@@ -196,7 +257,7 @@ export const insertFeedback = async(text, options = {mode: 'append'}) => {
             return false;
         }
         // The student may have changed while the question was open.
-        if (!canInsertFeedback()) {
+        if (!canInsertFeedback() || !isExpected(options?.expect)) {
             return false;
         }
     }
@@ -204,7 +265,7 @@ export const insertFeedback = async(text, options = {mode: 'append'}) => {
     // Read again: the teacher may have typed while the question was open.
     const currentNow = editor ? editor.getContent() : textarea.value;
     const existing = mode === 'append' ? currentNow : '';
-    const newContent = isEmptyHtml(existing) ? html : existing + html;
+    const newContent = addUnderHeading(existing, html, heading);
     if (editor) {
         editor.setContent(newContent);
         // Fire the editor's own change event so the grader's listener marks the form dirty and caches the value.
