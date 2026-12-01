@@ -241,8 +241,8 @@ class comment_library_manager {
             ]);
         }
 
-        // Sync tag mappings.
-        self::sync_comment_tags($commentid, $tagids);
+        // Sync tag mappings. Only the owner's own tags and the system's: ids come from the browser.
+        self::sync_comment_tags($commentid, self::usable_tagids($userid, $tagids));
 
         return $commentid;
     }
@@ -446,6 +446,30 @@ class comment_library_manager {
         }
 
         return $newid;
+    }
+
+    /**
+     * Keep the tags a user may put on their own comments: theirs and the system's.
+     *
+     * @param int $userid The user.
+     * @param int[] $tagids The tags asked for.
+     * @return int[]
+     */
+    private static function usable_tagids(int $userid, array $tagids): array {
+        global $DB;
+
+        $tagids = array_unique(array_map('intval', $tagids));
+        if (!$tagids) {
+            return [];
+        }
+        [$insql, $params] = $DB->get_in_or_equal($tagids, SQL_PARAMS_NAMED, 'tag');
+        $usable = $DB->get_fieldset_select(
+            'local_unifiedgrader_cltag',
+            'id',
+            "id {$insql} AND (userid = :userid OR userid = 0)",
+            $params + ['userid' => $userid],
+        );
+        return array_values(array_intersect($tagids, array_map('intval', $usable)));
     }
 
     /**

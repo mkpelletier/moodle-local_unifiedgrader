@@ -122,12 +122,25 @@ class access {
             return true;
         }
 
-        $allowed = has_capability('local/unifiedgrader:grade', \context_system::instance())
-            || !empty(get_user_capability_course('local/unifiedgrader:grade', null, true, '', '', 1));
+        $allowed = self::user_can_use_library((int) $USER->id);
         if ($allowed) {
             $cache->set((int) $USER->id, 1);
         }
         return $allowed;
+    }
+
+    /**
+     * Whether a user may work with the comment library, for code that runs on their behalf. Nothing is cached.
+     *
+     * @param int $userid The user.
+     * @return bool
+     */
+    public static function user_can_use_library(int $userid): bool {
+        if ($userid <= 0 || isguestuser($userid)) {
+            return false;
+        }
+        return has_capability('local/unifiedgrader:grade', \context_system::instance(), $userid)
+            || !empty(get_user_capability_course('local/unifiedgrader:grade', $userid, true, '', '', 1));
     }
 
     /**
