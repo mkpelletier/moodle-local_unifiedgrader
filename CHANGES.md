@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.0.10 (2026121000)
+
+### Fixed: the comments popup cut off on activity pages (issue #25)
+
+- On quiz, forum and BigBlueButton pages, the submission comments popup now stays inside the window at any width, and its icon no longer runs off the page in themes with wide dates, such as Boost Union.
+- Without activity dates, the icon now sits at the right of the page header, where it appears when there are dates, instead of under the description.
+
 ## v3.0.9 (2026120101)
 
 ### Fixed: a long wait at every student when the document conversion server is down

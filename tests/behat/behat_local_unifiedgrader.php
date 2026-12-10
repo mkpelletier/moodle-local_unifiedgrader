@@ -1049,4 +1049,67 @@ class behat_local_unifiedgrader extends behat_base {
             throw new Exception("Student '{$student}' still has a submission row for '{$activity}'");
         }
     }
+
+    /**
+     * Open the submission comments popout from the chat icon on a quiz, forum or
+     * BigBlueButton activity page, and wait until it is on screen.
+     *
+     * @When /^I open the submission comments on the activity page$/
+     */
+    public function i_open_the_submission_comments_on_the_activity_page(): void {
+        $button = $this->find('css', '[data-region="activity-comments"] button');
+        $button->click();
+        $this->spin(function () {
+            $popout = $this->getSession()->getPage()->find(
+                'css',
+                '[data-region="activity-comments"] [data-region="comments-popout"]:not(.d-none)'
+            );
+            return $popout && $popout->isVisible();
+        });
+        $this->execute('behat_general::wait_until_the_page_is_ready');
+    }
+
+    /**
+     * Check that no part of the submission comments popout, or the icon that
+     * opens it, lies outside the window. Issue #25: the popout's left side was
+     * cut off.
+     *
+     * @Then /^the submission comments popout should fit inside the window$/
+     */
+    public function the_submission_comments_popout_should_fit_inside_the_window(): void {
+        $js = <<<'JS'
+            (function() {
+                const popout = document.querySelector(
+                    '[data-region="activity-comments"] [data-region="comments-popout"]');
+                if (!popout || popout.classList.contains('d-none')) {
+                    return 'missing';
+                }
+                const rect = popout.getBoundingClientRect();
+                const icon = popout.parentElement.querySelector('button').getBoundingClientRect();
+                const width = document.documentElement.clientWidth;
+                return [Math.round(rect.left), Math.round(rect.right), width,
+                    Math.round(icon.left), Math.round(icon.right)].join(',');
+            })();
+        JS;
+        $result = $this->evaluate_script($js);
+        if ($result === 'missing') {
+            throw new \Behat\Mink\Exception\ExpectationException('The submission comments popout is not open', $this->getSession());
+        }
+        [$left, $right, $width, $iconleft, $iconright] = array_map('intval', explode(',', $result));
+        // Wide dates once pushed the icon itself past the end of the row.
+        if ($iconleft < 0 || $iconright > $width) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                "The submission comments icon is outside the window: it spans {$iconleft}px to {$iconright}px "
+                    . "in a window {$width}px wide",
+                $this->getSession()
+            );
+        }
+        if ($left < 0 || $right > $width) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                "The submission comments popout runs outside the window: it spans {$left}px to {$right}px "
+                    . "in a window {$width}px wide",
+                $this->getSession()
+            );
+        }
+    }
 }

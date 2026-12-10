@@ -45,6 +45,42 @@ let commentsLoaded = false;
 /** @type {?HTMLElement} The container element (cached). */
 let containerEl = null;
 
+/** @type {?Function} Window resize handler reference for cleanup. */
+let resizeHandler = null;
+
+/** @type {number} Gap kept between the popout and the window edge, in pixels. */
+const VIEWPORT_MARGIN = 16;
+
+/**
+ * Shift the open popout sideways so it stays inside the window.
+ *
+ * The CSS anchors the popout's right edge to the icon, which only fits when the
+ * icon sits at the far right of a wide page. With the icon further left (a narrow
+ * window, an open drawer, or a theme that wraps the dates row) the popout ran off
+ * the left edge of the window and its text was cut off (issue #25).
+ *
+ * @param {HTMLElement} popout The visible popout element.
+ */
+function fitPopoutToViewport(popout) {
+    // clientWidth leaves out the scrollbar, which the stylesheet's 100vw counts.
+    const viewportwidth = document.documentElement.clientWidth;
+    popout.style.transform = '';
+    popout.style.maxWidth = `${viewportwidth - 2 * VIEWPORT_MARGIN}px`;
+    const rect = popout.getBoundingClientRect();
+    let shift = 0;
+    if (rect.right > viewportwidth - VIEWPORT_MARGIN) {
+        shift = (viewportwidth - VIEWPORT_MARGIN) - rect.right;
+    }
+    // The left edge wins when the popout is wider than the window: the header
+    // and the start of each line matter more than the end.
+    if (rect.left + shift < VIEWPORT_MARGIN) {
+        shift = VIEWPORT_MARGIN - rect.left;
+    }
+    if (shift !== 0) {
+        popout.style.transform = `translateX(${Math.round(shift)}px)`;
+    }
+}
+
 /**
  * Initialise: inject chat bubble into the activity-information region.
  *
@@ -56,16 +92,31 @@ export const init = async(cmid, userid) => {
 
     const label = await getString('submissioncomments', 'local_unifiedgrader');
 
-    // Find the activity-dates region (preferred) or fall back to activity-information.
+    // Where the icon goes, in order of preference:
+    // 1. the activity's dates row, at its right-hand end;
+    // 2. without dates, the page header's extras area (Moodle 5.3), the place the
+    //    dates row would have taken, so the icon sits in the same spot either way;
+    // 3. otherwise the end of the activity information, below the description.
     const activityDates = document.querySelector('[data-region="activity-dates"]');
-    const activityInfo = activityDates || document.querySelector('[data-region="activity-information"]');
-    if (!activityInfo) {
+    const headerExtras = document.querySelector('[data-region="header-extras-container"]');
+    const activityInfo = document.querySelector('[data-region="activity-information"]');
+    let target = activityDates;
+    if (!target && headerExtras) {
+        target = document.createElement('div');
+        target.className = 'header-extra ms-2 d-flex justify-content-end';
+    }
+    target = target || activityInfo;
+    if (!target) {
         return;
     }
 
     // Make the target a flex row so our icon sits to the right of the dates.
+    // Moodle 5.3 lays the dates out as a grid; as a flex row they must be allowed
+    // to wrap, or wide dates (Boost Union) pushed the icon past the end of the row
+    // and off the window.
     if (activityDates) {
         activityDates.style.display = 'flex';
+        activityDates.style.flexWrap = 'wrap';
         activityDates.style.alignItems = 'center';
         activityDates.style.justifyContent = 'space-between';
     }
@@ -86,6 +137,9 @@ export const init = async(cmid, userid) => {
     containerEl = document.createElement('div');
     containerEl.setAttribute('data-region', 'activity-comments');
     containerEl.className = 'local-unifiedgrader-activity-comments position-relative d-inline-flex align-items-center';
+    // Keep the icon at the right-hand end of its line, also once it wraps.
+    containerEl.style.marginLeft = 'auto';
+    containerEl.style.flexShrink = '0';
 
     // Chat icon button with badge.
     const iconWrapper = document.createElement('span');
@@ -116,7 +170,10 @@ export const init = async(cmid, userid) => {
     containerEl.appendChild(popout);
 
     // Insert into the target region.
-    activityInfo.appendChild(containerEl);
+    target.appendChild(containerEl);
+    if (!activityDates && headerExtras && target !== activityInfo) {
+        headerExtras.appendChild(target);
+    }
 
     // Wire toggle.
     toggleBtn.addEventListener('click', (e) => {
@@ -154,6 +211,9 @@ function showPopout(cmid, userid) {
     popoutVisible = true;
     popout.classList.remove('d-none');
     buildPopoutStructure(popout, cmid, userid);
+    fitPopoutToViewport(popout);
+    resizeHandler = () => fitPopoutToViewport(popout);
+    window.addEventListener('resize', resizeHandler);
 
     if (!commentsLoaded) {
         const listEl = popout.querySelector('[data-region="comments-list"]');
@@ -180,6 +240,10 @@ function hidePopout() {
         popout.classList.add('d-none');
     }
     popoutVisible = false;
+    if (resizeHandler) {
+        window.removeEventListener('resize', resizeHandler);
+        resizeHandler = null;
+    }
     if (outsideClickHandler) {
         document.removeEventListener('click', outsideClickHandler);
         outsideClickHandler = null;
