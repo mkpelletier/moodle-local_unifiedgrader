@@ -97,6 +97,8 @@ export const init = (containerId) => {
     // in-context view because that is the unit being graded; everything else
     // keeps the flat list it has always had.
     const forumviewmode = container.dataset.forumviewmode || 'flat';
+    // Saved per teacher, per activity; on by default, as in mod_assign's grader.
+    const applyToTeam = container.dataset.applytoteam !== '0';
 
     let activityinfo = {};
     let participants = [];
@@ -220,6 +222,7 @@ export const init = (containerId) => {
         ui: {
             loading: false,
             saving: false,
+            applyToTeam: applyToTeam,
             posting: false,
             gradesPosted: gradesPosted,
             gradesHidden: gradesHidden,

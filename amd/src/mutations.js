@@ -299,13 +299,18 @@ export default class {
         // before the save completes, we must skip the post-save state refresh
         // to avoid overwriting the newly loaded student's data.
         const savedForUser = userid;
+        // On a team assignment, the same grade and feedback for every member,
+        // unless the teacher has switched that off. A deliberate reset clears
+        // only the student on screen.
+        const applytogroup = !reset && !!stateManager.state.ui.applyToTeam
+            && stateManager.state.grade?.team?.state === 'team';
 
         stateManager.setReadOnly(false);
         stateManager.state.ui.saving = true;
         stateManager.setReadOnly(true);
 
         try {
-            await Ajax.call([{
+            const saveResult = await Ajax.call([{
                 methodname: 'local_unifiedgrader_save_grade',
                 args: {
                     cmid,
@@ -328,8 +333,12 @@ export default class {
                     feedbackfilesdraftid: feedbackfilesdraftid || 0,
                     attemptnumber: stateManager.state.submission.attemptnumber ?? -1,
                     reset: !!reset,
+                    applytogroup,
                 },
             }])[0];
+
+            // Members the team's grade could not reach: say who, and why.
+            this._reportUnsavedMembers(stateManager, saveResult?.members || []);
 
             // If the teacher has already navigated to a different student,
             // skip the refresh — loadStudent will have already loaded the
@@ -442,6 +451,7 @@ export default class {
                         feedbackfilesdraftid: feedbackfilesdraftid || 0,
                         attemptnumber: stateManager.state.submission.attemptnumber ?? -1,
                     reset: !!reset,
+                    applytogroup,
                     },
                 }])[0], () => {
                     // Cleanup after successful retry.
@@ -457,6 +467,46 @@ export default class {
             stateManager.state.ui.saving = false;
             stateManager.setReadOnly(true);
         }
+    }
+
+    /**
+     * Tell the teacher which team members a save did not reach.
+     *
+     * @param {object} stateManager The reactive state manager.
+     * @param {Array} members The save's outcome for each member.
+     */
+    async _reportUnsavedMembers(stateManager, members) {
+        const unsaved = members.filter((member) => member.status !== 'saved');
+        if (!unsaved.length) {
+            return;
+        }
+        const names = new Map((stateManager.state.grade?.team?.members || []).map((m) => [m.id, m.fullname]));
+        const lines = await Promise.all(unsaved.map((member) => getString(
+            'applytoteam_notsaved',
+            'local_unifiedgrader',
+            {name: names.get(member.userid) || String(member.userid), reason: member.message},
+        )));
+        Notification.addNotification({message: lines.join('<br>'), type: 'warning'});
+    }
+
+    /**
+     * Switch saving for the whole team on or off, and remember it for this activity.
+     *
+     * @param {object} stateManager The reactive state manager.
+     * @param {number} cmid Course module ID.
+     * @param {boolean} on Whether saves go to the whole team.
+     */
+    setApplyToTeam(stateManager, cmid, on) {
+        stateManager.setReadOnly(false);
+        stateManager.state.ui.applyToTeam = !!on;
+        stateManager.setReadOnly(true);
+
+        // A convenience, like the group filter: if it is not stored, the
+        // switch is still as the teacher set it until the page is reloaded.
+        Ajax.call([{
+            methodname: 'local_unifiedgrader_save_preference',
+            args: {key: `applytoteam_${cmid}`, value: on ? '1' : '0'},
+        }])[0].catch(() => {});
     }
 
     /**

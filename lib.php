@@ -298,13 +298,23 @@ function local_unifiedgrader_pluginfile(
     $useridpath = (int) array_shift($args);
     $filename = array_shift($args);
 
-    // Students can only access their own annotated PDFs.
+    // Students can only access their own annotated PDFs: those of a file they
+    // submitted, stored under them or, on a team assignment, under their team.
     if ($isstudent) {
-        if ($useridpath !== (int) $USER->id) {
+        $ownpath = \local_unifiedgrader\annotation_manager::annotated_pdf_path((int) $cm->id, (int) $USER->id);
+        if ('/' . $useridpath . '/' !== $ownpath) {
+            return false;
+        }
+        $adapter = \local_unifiedgrader\adapter\adapter_factory::create($cm->id);
+        // The team path is shared by every team, so it is the file that must be
+        // the student's: one of the files their team submitted, in any attempt.
+        if (
+            $useridpath === \local_unifiedgrader\team_marks::TEAM_OWNER
+            && !\local_unifiedgrader\annotation_manager::is_submitted_file($adapter, (int) $USER->id, $itemid)
+        ) {
             return false;
         }
         // Verify grade is released.
-        $adapter = \local_unifiedgrader\adapter\adapter_factory::create($cm->id);
         if (!$adapter->is_grade_released((int) $USER->id)) {
             return false;
         }

@@ -101,6 +101,51 @@ class behat_local_unifiedgrader extends behat_base {
     }
 
     /**
+     * Open the Unified Grader on a given student.
+     *
+     * Example:
+     *   When I am on the Unified Grader for activity "Group Essay" with student "student1"
+     *
+     * @When /^I am on the Unified Grader for activity "(?P<activity>(?:[^"]|\\")*)" with student "(?P<student>[^"]+)"$/
+     * @param string $activity Activity name.
+     * @param string $student Student username.
+     */
+    public function i_am_on_the_unified_grader_with_student(string $activity, string $student): void {
+        global $DB;
+        $cmid = $this->get_supported_cmid_by_name($this->unescape_argument($activity));
+        $userid = $DB->get_field('user', 'id', ['username' => $student], MUST_EXIST);
+        $url = new moodle_url('/local/unifiedgrader/grade.php', ['cmid' => $cmid, 'userid' => $userid]);
+        $this->execute('behat_general::i_visit', [$url]);
+    }
+
+    /**
+     * Check the grade an assignment holds for a student, waiting for a save to land.
+     *
+     * Example:
+     *   Then "student2" should have the grade "15" on "Group Essay"
+     *   Then "student4" should have no grade on "Group Essay"
+     *
+     * @Then /^"(?P<student>[^"]+)" should have (?:the grade "(?P<grade>[^"]+)"|no grade) on "(?P<activity>(?:[^"]|\\")*)"$/
+     * @param string $student Student username.
+     * @param string $grade Expected grade, empty for none.
+     * @param string $activity Assignment name.
+     */
+    public function student_should_have_the_grade(string $student, string $grade, string $activity): void {
+        global $DB;
+        $assign = $this->get_assign_by_name($this->unescape_argument($activity));
+        $userid = (int) $DB->get_field('user', 'id', ['username' => $student], MUST_EXIST);
+        $expected = $grade === '' ? null : (float) $grade;
+        $this->spin(function () use ($assign, $userid, $expected) {
+            $record = $assign->get_user_grade($userid, false);
+            $actual = ($record && $record->grade !== null && (float) $record->grade >= 0) ? (float) $record->grade : null;
+            if ($actual !== $expected) {
+                throw new Exception('Expected grade ' . ($expected ?? 'none') . ', found ' . ($actual ?? 'none'));
+            }
+            return true;
+        });
+    }
+
+    /**
      * Wait for the marking panel to finish its initial render. The panel
      * is reactive and hydrates after a few AJAX calls, so a brittle
      * "wait for a fixed selector to appear" is more reliable than a
@@ -345,6 +390,18 @@ class behat_local_unifiedgrader extends behat_base {
         // Grade as the site admin (has the capability). The grader identity is
         // irrelevant to how the saved feedback renders for the teacher.
         \core\session\manager::set_user(get_admin());
+        $modname = $DB->get_field_sql(
+            "SELECT m.name FROM {course_modules} cm JOIN {modules} m ON m.id = cm.module WHERE cm.id = ?",
+            [$cmid],
+        );
+        if ($modname === 'assign') {
+            // Core's get_group_submission() warns when it creates a team's first
+            // submission for a given attempt number; create it as the grader would.
+            $assign = $this->get_assign_by_name($activity);
+            if ($assign->get_instance()->teamsubmission) {
+                $assign->get_group_submission((int) $studentrec->id, 0, true);
+            }
+        }
         $adapter = \local_unifiedgrader\adapter\adapter_factory::create($cmid);
         // A quiz takes its grade from the attempt and ignores this one; the
         // other activity types store it.

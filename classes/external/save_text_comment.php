@@ -157,9 +157,10 @@ class save_text_comment extends external_api {
         }
         [$course, $cminfo] = get_course_and_cm_from_cmid($params['cmid'], 'assign');
         $assign = new \assign($context, $cminfo, $course);
-        $submission = $assign->get_user_submission(
+        // The team's submission on a team assignment: a member has none of their own.
+        $submission = \local_unifiedgrader\team_marks::submission(
+            $assign,
             $params['userid'],
-            false,
             $params['attempt'] >= 0 ? $params['attempt'] : -1
         );
         $submissionid = $submission ? (int) $submission->id : 0;

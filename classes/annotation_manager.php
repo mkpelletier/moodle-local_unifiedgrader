@@ -30,8 +30,56 @@ namespace local_unifiedgrader;
  * Each row stores the full Fabric.js canvas JSON for a single page.
  * The composite key (cmid, userid, authorid, fileid, pagenum) identifies
  * a unique annotation record.
+ *
+ * Callers pass the student on screen. On a team assignment the marks belong to
+ * the team, and are stored under team_marks::TEAM_OWNER instead.
  */
 class annotation_manager {
+    /**
+     * The file path a student's flattened annotated PDF is stored under.
+     *
+     * @param int $cmid Course module ID.
+     * @param int $userid The student on screen.
+     * @return string '/<owner>/', the team's on a team assignment.
+     */
+    public static function annotated_pdf_path(int $cmid, int $userid): string {
+        return '/' . team_marks::annotation_owner($cmid, $userid) . '/';
+    }
+
+    /**
+     * Whether a file is one the student submitted (on a team assignment: their team).
+     *
+     * An annotated PDF is keyed by the submitted file's id, and the team path is
+     * shared by every team: this is what keeps a student to their own documents.
+     *
+     * @param adapter\base_adapter $adapter The activity's adapter.
+     * @param int $userid The student.
+     * @param int $fileid The file id asked for.
+     * @param int|null $attemptnumber One attempt besides the latest, or null for every attempt.
+     * @return bool
+     */
+    public static function is_submitted_file(
+        adapter\base_adapter $adapter,
+        int $userid,
+        int $fileid,
+        ?int $attemptnumber = null,
+    ): bool {
+        if ($fileid <= 0) {
+            return false;
+        }
+        $files = $adapter->get_submission_files($userid);
+        // Public on the assignment adapter only (the quiz adapter's is private).
+        if (is_callable([$adapter, 'get_submission_files_for_attempt'])) {
+            $attempts = $attemptnumber === null
+                ? array_column($adapter->get_attempts($userid), 'attemptnumber')
+                : ($attemptnumber >= 0 ? [$attemptnumber] : []);
+            foreach ($attempts as $attempt) {
+                $files = array_merge($files, $adapter->get_submission_files_for_attempt($userid, (int) $attempt));
+            }
+        }
+        return in_array($fileid, array_map('intval', array_column($files, 'fileid')), true);
+    }
+
     /**
      * Get all annotations for a specific file.
      *
@@ -45,7 +93,7 @@ class annotation_manager {
 
         $records = $DB->get_records('local_unifiedgrader_annot', [
             'cmid' => $cmid,
-            'userid' => $userid,
+            'userid' => team_marks::annotation_owner($cmid, $userid),
             'fileid' => $fileid,
         ], 'pagenum ASC');
 
@@ -88,6 +136,7 @@ class annotation_manager {
         global $DB;
 
         $now = time();
+        $userid = team_marks::annotation_owner($cmid, $userid);
 
         // Wrap the per-page batch in a delegated transaction so all pages from a single
         // client-initiated save either commit or roll back together. The unique index on
@@ -155,7 +204,7 @@ class annotation_manager {
 
         $DB->delete_records('local_unifiedgrader_annot', [
             'cmid' => $cmid,
-            'userid' => $userid,
+            'userid' => team_marks::annotation_owner($cmid, $userid),
             'fileid' => $fileid,
         ]);
     }

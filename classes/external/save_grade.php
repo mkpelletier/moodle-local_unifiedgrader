@@ -26,6 +26,7 @@ namespace local_unifiedgrader\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use local_unifiedgrader\adapter\adapter_factory;
@@ -66,6 +67,12 @@ class save_grade extends external_api {
                 VALUE_DEFAULT,
                 false,
             ),
+            'applytogroup' => new external_value(
+                PARAM_BOOL,
+                'On a team assignment, save the same grade and feedback for every member of the student\'s team',
+                VALUE_DEFAULT,
+                false,
+            ),
         ]);
     }
 
@@ -83,6 +90,7 @@ class save_grade extends external_api {
      * @param int $attemptnumber Attempt number (0-based), or -1 for latest.
      * @param bool $reset When true, treat as a deliberate reset: clear the grade,
      *                    remove orphan submission rows that were not student-submitted.
+     * @param bool $applytogroup On a team assignment, save for every member of the team.
      * @return array
      */
     public static function execute(
@@ -96,6 +104,7 @@ class save_grade extends external_api {
         int $feedbackfilesdraftid = 0,
         int $attemptnumber = -1,
         bool $reset = false,
+        bool $applytogroup = false,
     ): array {
         $params = self::validate_parameters(self::execute_parameters(), [
             'cmid' => $cmid,
@@ -108,6 +117,7 @@ class save_grade extends external_api {
             'feedbackfilesdraftid' => $feedbackfilesdraftid,
             'attemptnumber' => $attemptnumber,
             'reset' => $reset,
+            'applytogroup' => $applytogroup,
         ]);
 
         $context = \context_module::instance($params['cmid']);
@@ -135,48 +145,155 @@ class save_grade extends external_api {
         // submitted by the student. Leaves real submissions untouched.
         if (!empty($params['reset'])) {
             $success = $adapter->reset_grade_and_submission($params['userid']);
-            return ['success' => $success];
+            return ['success' => $success, 'members' => []];
         }
 
         $gradevalue = $params['grade'] >= 0 ? $params['grade'] : null;
+        $activityinfo = $adapter->get_activity_info();
+        $acttype = $activityinfo['type'] ?? '';
+
+        // Cap manual grade entry at the activity's maximum. The client
+        // surfaces this as an inline error so honest typos never reach
+        // here; this is the authoritative belt-and-braces check.
+        // Scale-based grading (usescale) uses a dropdown that can't
+        // exceed its options, so no validation needed there. Quiz
+        // grades are similarly clamped by the question engine —
+        // applying our check would interfere with mid-attempt grading.
+        if ($gradevalue !== null && empty($activityinfo['usescale']) && $acttype !== 'quiz') {
+            $maxgrade = (float) ($activityinfo['maxgrade'] ?? 0);
+            if ($maxgrade > 0 && $gradevalue > $maxgrade) {
+                throw new \moodle_exception(
+                    'error_grade_exceeds_max',
+                    'local_unifiedgrader',
+                    '',
+                    $maxgrade,
+                );
+            }
+        }
+
+        $advanceddata = [];
+        if (!empty($params['advancedgradingdata'])) {
+            $advanceddata = json_decode($params['advancedgradingdata'], true) ?: [];
+            // Reject non-numeric criterion scores before they reach Moodle's
+            // grading form, which writes them straight into a NUMBER column and
+            // raises an opaque dml_write_exception. A teacher who accidentally
+            // types an alphanumeric mark (e.g. "5a") gets a clear, localised
+            // error instead of a 500.
+            self::validate_advanced_grading_scores($advanceddata);
+        }
+
+        // On a team assignment the same grade can go to the whole team. Every
+        // member goes through the full save below, not just mod_assign's own
+        // applytoall: that one skips a member whose gradebook cell is overridden
+        // or whose grade is already released, without a word, and leaves out
+        // what Unified Grader does per student (penalties, pasted images,
+        // Friction Feedback).
+        $team = !empty($params['applytogroup']) ? $adapter->get_grading_team($params['userid']) : null;
+        $attempt = $params['attemptnumber'];
+        if ($team && $attempt < 0) {
+            $attempt = $team['attemptnumber'];
+        }
+
+        // The student on screen first, exactly as before: if their save fails,
+        // the whole request fails and nobody else is touched.
+        $success = self::save_for_student(
+            $adapter,
+            $params,
+            (int) $params['userid'],
+            $gradevalue,
+            $activityinfo,
+            $advanceddata,
+            $attempt,
+        );
+
+        // The rest of the team. A member who cannot be saved is reported, and
+        // does not stop the others.
+        $members = [];
+        if ($team) {
+            $members[] = ['userid' => (int) $params['userid'], 'status' => 'saved', 'message' => ''];
+            foreach ($team['userids'] as $memberid) {
+                if ($memberid === (int) $params['userid']) {
+                    continue;
+                }
+                if (!\local_unifiedgrader\access::can_access_student($context, $memberid)) {
+                    $members[] = [
+                        'userid' => $memberid,
+                        'status' => 'skipped',
+                        'message' => get_string('nopermission', 'local_unifiedgrader'),
+                    ];
+                    continue;
+                }
+                try {
+                    self::save_for_student($adapter, $params, $memberid, $gradevalue, $activityinfo, $advanceddata, $attempt);
+                    $members[] = ['userid' => $memberid, 'status' => 'saved', 'message' => ''];
+                } catch (\moodle_exception $e) {
+                    $members[] = ['userid' => $memberid, 'status' => 'failed', 'message' => $e->getMessage()];
+                }
+            }
+        }
+
+        // Five seconds is the threshold: anything under it is normal noise;
+        // above it suggests a real bottleneck (large gradebook, slow DB,
+        // misbehaving plugin observer). The PHP session lock timeout is
+        // typically two minutes, so logging at five seconds gives plenty of
+        // warning before contention becomes user-visible.
+        $elapsed = microtime(true) - $starttime;
+        if ($elapsed > 5.0) {
+            debugging(sprintf(
+                'local_unifiedgrader_save_grade for cmid=%d user=%d took %.2fs '
+                    . '(adapter=%s, advanced=%s, draftitemid=%d, files=%d, members=%d)',
+                $params['cmid'],
+                $params['userid'],
+                $elapsed,
+                $acttype ?: 'unknown',
+                empty($advanceddata) ? 'no' : 'yes',
+                $params['draftitemid'],
+                $params['feedbackfilesdraftid'],
+                max(1, count($members)),
+            ), DEBUG_DEVELOPER);
+        }
+
+        return ['success' => $success, 'members' => $members];
+    }
+
+    /**
+     * Save the grade and feedback for one student, with everything that goes with it.
+     *
+     * @param \local_unifiedgrader\adapter\base_adapter $adapter The activity's adapter.
+     * @param array $params The validated request parameters.
+     * @param int $userid The student to save for.
+     * @param float|null $gradevalue The grade typed, or null for no grade.
+     * @param array $activityinfo The adapter's activity info.
+     * @param array $advanceddata Decoded advanced grading data.
+     * @param int $attemptnumber The attempt to grade, or -1 for the latest.
+     * @return bool Whether the adapter saved the grade.
+     */
+    private static function save_for_student(
+        \local_unifiedgrader\adapter\base_adapter $adapter,
+        array $params,
+        int $userid,
+        ?float $gradevalue,
+        array $activityinfo,
+        array $advanceddata,
+        int $attemptnumber,
+    ): bool {
+        $acttype = $activityinfo['type'] ?? '';
 
         // Apply penalty deductions to numeric grades (not scale, not quiz, not forum).
         // Quiz grades are computed by the question engine; penalties are not applicable.
         // Forum grades store the raw (teacher-given) grade; penalties are applied
         // separately when pushing to the gradebook via sync_gradebook_penalty().
-        $activityinfo = null;
         if ($gradevalue !== null) {
-            $activityinfo = $adapter->get_activity_info();
-            $acttype = $activityinfo['type'] ?? '';
-
-            // Cap manual grade entry at the activity's maximum. The client
-            // surfaces this as an inline error so honest typos never reach
-            // here; this is the authoritative belt-and-braces check.
-            // Scale-based grading (usescale) uses a dropdown that can't
-            // exceed its options, so no validation needed there. Quiz
-            // grades are similarly clamped by the question engine —
-            // applying our check would interfere with mid-attempt grading.
-            if (empty($activityinfo['usescale']) && $acttype !== 'quiz') {
-                $maxgrade = (float) ($activityinfo['maxgrade'] ?? 0);
-                if ($maxgrade > 0 && $gradevalue > $maxgrade) {
-                    throw new \moodle_exception(
-                        'error_grade_exceeds_max',
-                        'local_unifiedgrader',
-                        '',
-                        $maxgrade,
-                    );
-                }
-            }
-
             // Sync late penalty before saving (ensures penalty record is current):
             // forums only before Moodle 5.3, every type Unified Grader penalises from 5.3.
+            // Each student's own: extensions are per student, even in a team.
             $unifiedlate = \local_unifiedgrader\penalty\compat::unified()
                 && \local_unifiedgrader\penalty\activity_settings::supports($acttype);
             if ($acttype === 'forum' || $unifiedlate) {
-                $lateinfo = $adapter->calculate_late_penalty($params['userid']);
+                $lateinfo = $adapter->calculate_late_penalty($userid);
                 penalty_manager::sync_late_penalty(
                     $params['cmid'],
-                    $params['userid'],
+                    $userid,
                     $lateinfo['percentage'] ?? null,
                     $lateinfo['dayslate'] ?? 0,
                 );
@@ -198,7 +315,7 @@ class save_grade extends external_api {
                 $maxgrade = (float) ($activityinfo['maxgrade'] ?? 100);
                 $deduction = penalty_manager::get_total_deduction(
                     $params['cmid'],
-                    $params['userid'],
+                    $userid,
                     $maxgrade,
                 );
                 if ($deduction > 0) {
@@ -207,26 +324,15 @@ class save_grade extends external_api {
             }
         }
 
-        $advanceddata = [];
-        if (!empty($params['advancedgradingdata'])) {
-            $advanceddata = json_decode($params['advancedgradingdata'], true) ?: [];
-            // Reject non-numeric criterion scores before they reach Moodle's
-            // grading form, which writes them straight into a NUMBER column and
-            // raises an opaque dml_write_exception. A teacher who accidentally
-            // types an alphanumeric mark (e.g. "5a") gets a clear, localised
-            // error instead of a 500.
-            self::validate_advanced_grading_scores($advanceddata);
-        }
-
         $success = $adapter->save_grade(
-            $params['userid'],
+            $userid,
             $gradevalue,
             $params['feedback'],
             $params['feedbackformat'],
             $advanceddata,
             $params['draftitemid'],
             $params['feedbackfilesdraftid'],
-            $params['attemptnumber'],
+            $attemptnumber,
         );
 
         // Forums, assignments and BigBlueButton store the raw (teacher-given)
@@ -237,38 +343,15 @@ class save_grade extends external_api {
         // path and the bbbext_advgrd rubric path both leave the un-penalised mark
         // in rawgrade, so a rubric-graded session picks up its deduction here too
         // — it never had one before.
-        if ($activityinfo === null) {
-            $activityinfo = $adapter->get_activity_info();
-        }
-        if (in_array($activityinfo['type'] ?? '', ['forum', 'assign', 'bigbluebuttonbn'], true)) {
-            $adapter->sync_gradebook_penalty($params['userid']);
+        if (in_array($acttype, ['forum', 'assign', 'bigbluebuttonbn'], true)) {
+            $adapter->sync_gradebook_penalty($userid);
         }
 
         // Posting is what starts a walk. A student graded after the class was
         // posted gets one here, after the penalty sync has stamped the cell.
-        \local_unifiedgrader\friction\service::hold_saved($adapter, (int) $params['userid']);
+        \local_unifiedgrader\friction\service::hold_saved($adapter, $userid);
 
-        // Five seconds is the threshold: anything under it is normal noise;
-        // above it suggests a real bottleneck (large gradebook, slow DB,
-        // misbehaving plugin observer). The PHP session lock timeout is
-        // typically two minutes, so logging at five seconds gives plenty of
-        // warning before contention becomes user-visible.
-        $elapsed = microtime(true) - $starttime;
-        if ($elapsed > 5.0) {
-            debugging(sprintf(
-                'local_unifiedgrader_save_grade for cmid=%d user=%d took %.2fs '
-                    . '(adapter=%s, advanced=%s, draftitemid=%d, files=%d)',
-                $params['cmid'],
-                $params['userid'],
-                $elapsed,
-                $activityinfo['type'] ?? 'unknown',
-                empty($advanceddata) ? 'no' : 'yes',
-                $params['draftitemid'],
-                $params['feedbackfilesdraftid'],
-            ), DEBUG_DEVELOPER);
-        }
-
-        return ['success' => $success];
+        return $success;
     }
 
     /**
@@ -278,6 +361,17 @@ class save_grade extends external_api {
     public static function execute_returns(): external_single_structure {
         return new external_single_structure([
             'success' => new external_value(PARAM_BOOL, 'Whether the grade was saved successfully'),
+            'members' => new external_multiple_structure(
+                new external_single_structure([
+                    'userid' => new external_value(PARAM_INT, 'Team member'),
+                    'status' => new external_value(PARAM_ALPHA, 'saved, skipped or failed'),
+                    'message' => new external_value(PARAM_TEXT, 'Why the member was not saved; empty when saved'),
+                ]),
+                'With applytogroup on a team assignment: the outcome for each member, the student on screen first. '
+                    . 'Empty otherwise.',
+                VALUE_DEFAULT,
+                [],
+            ),
         ]);
     }
 

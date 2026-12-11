@@ -85,9 +85,10 @@ class delete_annotated_pdf extends external_api {
             false,
         );
 
+        // Only delete files in this student's path: the team's, on a team assignment.
+        $path = \local_unifiedgrader\annotation_manager::annotated_pdf_path($params['cmid'], $params['userid']);
         foreach ($files as $file) {
-            // Only delete files in this student's path.
-            if ($file->get_filepath() === '/' . $params['userid'] . '/') {
+            if ($file->get_filepath() === $path) {
                 $file->delete();
             }
         }

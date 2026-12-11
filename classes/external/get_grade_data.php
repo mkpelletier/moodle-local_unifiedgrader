@@ -26,6 +26,7 @@ namespace local_unifiedgrader\external;
 
 use core_external\external_api;
 use core_external\external_function_parameters;
+use core_external\external_multiple_structure;
 use core_external\external_single_structure;
 use core_external\external_value;
 use local_unifiedgrader\adapter\adapter_factory;
@@ -79,9 +80,19 @@ class get_grade_data extends external_api {
         $adapter = adapter_factory::create($params['cmid']);
 
         if ($params['attemptnumber'] >= 0) {
-            return $adapter->get_grade_data_for_attempt($params['userid'], $params['attemptnumber']);
+            $data = $adapter->get_grade_data_for_attempt($params['userid'], $params['attemptnumber']);
+        } else {
+            $data = $adapter->get_grade_data($params['userid']);
         }
-        return $adapter->get_grade_data($params['userid']);
+
+        // On a team assignment, what the panel's apply-to-team switch needs.
+        if ($adapter instanceof \local_unifiedgrader\adapter\assign_adapter) {
+            $team = $adapter->get_team_summary($params['userid'], $params['attemptnumber']);
+            if ($team !== null) {
+                $data['team'] = $team;
+            }
+        }
+        return $data;
     }
 
     /**
@@ -98,6 +109,16 @@ class get_grade_data extends external_api {
             'timegraded' => new external_value(PARAM_INT, 'Time graded'),
             'grader' => new external_value(PARAM_INT, 'Grader user ID'),
             'latepenaltypct' => new external_value(PARAM_INT, 'Quiz late penalty percentage from duedate plugin', VALUE_OPTIONAL),
+            'team' => new external_single_structure([
+                'state' => new external_value(PARAM_ALPHA, 'team, or nogroup when the student is not in exactly one group'),
+                'name' => new external_value(PARAM_TEXT, 'Team name; empty under blind marking'),
+                'members' => new external_multiple_structure(new external_single_structure([
+                    'id' => new external_value(PARAM_INT, 'Member user ID'),
+                    'fullname' => new external_value(PARAM_TEXT, 'Member name'),
+                ]), 'Members, the student on screen included; empty under blind marking'),
+                'membercount' => new external_value(PARAM_INT, 'Number of members'),
+                'othersdiffer' => new external_value(PARAM_INT, 'Other members with a different grade or feedback'),
+            ], 'On a team assignment: the student\'s team', VALUE_OPTIONAL),
         ]);
     }
 }

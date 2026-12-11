@@ -244,6 +244,11 @@ if ($cm->modname === 'forum') {
         : $defaultview;
 }
 
+// On a team assignment the marking panel can save for the whole team. On unless
+// the teacher has switched it off for this activity, as mod_assign's grader is.
+$templatedata['applytoteam'] = $cm->modname !== 'assign'
+    || (string) \local_unifiedgrader\preferences_manager::get($USER->id, 'applytoteam_' . $cm->id) !== '0';
+
 // An assignment only stores overall feedback when its "Feedback comments"
 // feedback type is enabled. Otherwise mod_assign silently discards the text, so
 // the template shows a notice instead of an editor the teacher could type into

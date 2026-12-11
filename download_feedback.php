@@ -69,6 +69,14 @@ if (
     throw new moodle_exception('feedback_not_available', 'local_unifiedgrader');
 }
 
+// The document appended to the PDF must be one the student submitted. Without
+// this check any file id on the site could be asked for and its PDF appended;
+// and on a team assignment the annotated PDF is stored for the team, not under
+// the student, so its path alone no longer keeps one team's out of another's.
+if ($fileid > 0 && !\local_unifiedgrader\annotation_manager::is_submitted_file($adapter, (int) $userid, $fileid, $attemptnum)) {
+    $fileid = 0;
+}
+
 // Load all the data we need.
 $gradedata = $adapter->get_grade_data($userid);
 $activityinfo = $adapter->get_activity_info();
@@ -161,7 +169,7 @@ if ($fileid > 0) {
         'local_unifiedgrader',
         'annotatedpdf',
         $fileid,
-        '/' . $userid . '/',
+        \local_unifiedgrader\annotation_manager::annotated_pdf_path($cmid, (int) $userid),
         'annotated.pdf',
     );
 

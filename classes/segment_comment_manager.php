@@ -131,6 +131,9 @@ class segment_comment_manager {
     /**
      * Get all segment comments for a student/attempt, joined with author names.
      *
+     * On a team assignment these are the team's: every member's marks on the
+     * team's submission.
+     *
      * A single query returns every comment for the (cmid, userid) pair, optionally
      * scoped to one attempt. Author name fields are joined so the caller can build
      * a display name with fullname() without an N+1 lookup.
@@ -143,12 +146,8 @@ class segment_comment_manager {
     public static function get_for(int $cmid, int $userid, int $attempt = -1): array {
         global $DB;
 
-        $where = 'sc.cmid = :cmid AND sc.userid = :userid';
-        $conditions = ['cmid' => $cmid, 'userid' => $userid];
-        if ($attempt >= 0) {
-            $where .= ' AND sc.attemptnumber = :attempt';
-            $conditions['attempt'] = $attempt;
-        }
+        // The student's own, or on a team assignment the team's.
+        [$where, $conditions] = team_marks::segment_where($cmid, $userid, $attempt, 'sc.');
 
         $sql = "SELECT sc.*, u.firstname, u.lastname, u.firstnamephonetic,
                        u.lastnamephonetic, u.middlename, u.alternatename
@@ -182,11 +181,8 @@ class segment_comment_manager {
      */
     public static function count_for(int $cmid, int $userid, int $attempt = -1): int {
         global $DB;
-        $conditions = ['cmid' => $cmid, 'userid' => $userid];
-        if ($attempt >= 0) {
-            $conditions['attemptnumber'] = $attempt;
-        }
-        return $DB->count_records(self::TABLE, $conditions);
+        [$where, $conditions] = team_marks::segment_where($cmid, $userid, $attempt);
+        return $DB->count_records_select(self::TABLE, $where, $conditions);
     }
 
     /**

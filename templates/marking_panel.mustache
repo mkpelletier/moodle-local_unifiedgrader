@@ -370,6 +370,17 @@
     </div>
     {{/feedbackcommentsenabled}}
 
+    {{! Apply to the whole team: team assignments only, filled in by JS }}
+    <div data-region="team-apply" class="d-none mb-2">
+        <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch"
+                   id="applytoteam-{{uniqid}}" data-action="apply-to-team">
+            <label class="form-check-label small" for="applytoteam-{{uniqid}}"
+                   data-region="team-apply-label"></label>
+        </div>
+        <div data-region="team-apply-note" class="small d-none"></div>
+    </div>
+
     {{! Save button (standalone, always visible) }}
     <button data-action="save-grade" class="btn btn-primary w-100 mb-3" type="button">
         {{#str}} savefeedback, local_unifiedgrader {{/str}}

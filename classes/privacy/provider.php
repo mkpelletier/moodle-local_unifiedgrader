@@ -130,6 +130,38 @@ class provider implements
     }
 
     /**
+     * SQL for the ids of the team submissions a user's teams made.
+     *
+     * Takes one named parameter, {$prefix}user: the user.
+     *
+     * @param string $prefix Prefix for the parameter name.
+     * @return string A SELECT of submission ids.
+     */
+    private static function team_submission_sql(string $prefix): string {
+        return "SELECT {$prefix}s.id
+                  FROM {assign_submission} {$prefix}s
+                  JOIN {groups_members} {$prefix}gm ON {$prefix}gm.groupid = {$prefix}s.groupid
+                 WHERE {$prefix}s.userid = 0 AND {$prefix}gm.userid = :{$prefix}user";
+    }
+
+    /**
+     * SQL for the ids of the files a user's teams submitted, as files or as
+     * online text made into a PDF: the files a team's drawn marks are on.
+     *
+     * Takes one named parameter, {$prefix}user: the user.
+     *
+     * @param string $prefix Prefix for the parameter name.
+     * @return string A SELECT of file ids.
+     */
+    private static function team_file_sql(string $prefix): string {
+        return "SELECT {$prefix}f.id
+                  FROM {files} {$prefix}f
+                 WHERE {$prefix}f.itemid IN (" . self::team_submission_sql($prefix) . ")
+                   AND (({$prefix}f.component = 'assignsubmission_file' AND {$prefix}f.filearea = 'submission_files')
+                        OR ({$prefix}f.component = 'local_unifiedgrader' AND {$prefix}f.filearea = 'onlinetextpdf'))";
+    }
+
+    /**
      * Get the list of contexts that contain user information for the specified user.
      *
      * @param int $userid
@@ -228,6 +260,21 @@ class provider implements
             'userid1' => $userid,
             'userid2' => $userid,
         ]);
+
+        // A team's marks, for every member of the team.
+        $sql = "SELECT DISTINCT ctx.id
+                  FROM {local_unifiedgrader_annot} a
+                  JOIN {course_modules} cm ON cm.id = a.cmid
+                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                 WHERE a.userid = 0 AND a.fileid IN (" . self::team_file_sql('teamfile') . ")";
+        $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'teamfileuser' => $userid]);
+
+        $sql = "SELECT DISTINCT ctx.id
+                  FROM {local_unifiedgrader_segcomment} sg
+                  JOIN {course_modules} cm ON cm.id = sg.cmid
+                  JOIN {context} ctx ON ctx.instanceid = cm.id AND ctx.contextlevel = :contextlevel
+                 WHERE sg.submissionid IN (" . self::team_submission_sql('teamsub') . ")";
+        $contextlist->add_from_sql($sql, ['contextlevel' => CONTEXT_MODULE, 'teamsubuser' => $userid]);
 
         // Feedback walks belong to the student.
         $sql = "SELECT DISTINCT ctx.id
@@ -345,6 +392,22 @@ class provider implements
                  WHERE cm.id = :cmid";
         $userlist->add_from_sql('authorid', $sql, ['cmid' => $context->instanceid]);
 
+        // The members of every team with marks on its submission.
+        $sql = "SELECT DISTINCT gm.userid
+                  FROM {local_unifiedgrader_annot} a
+                  JOIN {files} f ON f.id = a.fileid
+                  JOIN {assign_submission} s ON s.id = f.itemid AND s.userid = 0
+                  JOIN {groups_members} gm ON gm.groupid = s.groupid
+                 WHERE a.cmid = :cmid AND a.userid = 0";
+        $userlist->add_from_sql('userid', $sql, ['cmid' => $context->instanceid]);
+
+        $sql = "SELECT DISTINCT gm.userid
+                  FROM {local_unifiedgrader_segcomment} sg
+                  JOIN {assign_submission} s ON s.id = sg.submissionid AND s.userid = 0
+                  JOIN {groups_members} gm ON gm.groupid = s.groupid
+                 WHERE sg.cmid = :cmid";
+        $userlist->add_from_sql('userid', $sql, ['cmid' => $context->instanceid]);
+
         $sql = "SELECT DISTINCT f.userid
                   FROM {local_unifiedgrader_friction} f
                   JOIN {course_modules} cm ON cm.id = f.cmid
@@ -412,11 +475,12 @@ class provider implements
                 );
             }
 
-            // Export annotations about this user.
-            $annotations = $DB->get_records('local_unifiedgrader_annot', [
-                'cmid' => $cm->id,
-                'userid' => $userid,
-            ]);
+            // Export annotations about this user, and those on their team's work.
+            $annotations = $DB->get_records_select(
+                'local_unifiedgrader_annot',
+                "cmid = :cmid AND (userid = :userid OR (userid = 0 AND fileid IN (" . self::team_file_sql('teamfile') . ")))",
+                ['cmid' => $cm->id, 'userid' => $userid, 'teamfileuser' => $userid],
+            );
 
             if ($annotations) {
                 $exportdata = array_map(function ($annot) {
@@ -542,11 +606,12 @@ class provider implements
                 );
             }
 
-            // Export segment-anchored comments about this user.
-            $segcomments = $DB->get_records('local_unifiedgrader_segcomment', [
-                'cmid' => $cm->id,
-                'userid' => $userid,
-            ]);
+            // Export segment-anchored comments about this user, and those on their team's work.
+            $segcomments = $DB->get_records_select(
+                'local_unifiedgrader_segcomment',
+                "cmid = :cmid AND (userid = :userid OR submissionid IN (" . self::team_submission_sql('teamsub') . "))",
+                ['cmid' => $cm->id, 'userid' => $userid, 'teamsubuser' => $userid],
+            );
 
             if ($segcomments) {
                 $exportdata = array_map(function ($sg) {
@@ -746,10 +811,14 @@ class provider implements
                 'cmid' => $context->instanceid,
                 'authorid' => $userid,
             ]);
-            $DB->delete_records('local_unifiedgrader_segcomment', [
-                'cmid' => $context->instanceid,
-                'userid' => $userid,
-            ]);
+            // Marks on a team's submission stay for the rest of the team, as
+            // mod_assign keeps the team's submission.
+            $DB->delete_records_select(
+                'local_unifiedgrader_segcomment',
+                "cmid = :cmid AND userid = :userid AND submissionid NOT IN (
+                    SELECT s.id FROM {assign_submission} s WHERE s.userid = 0)",
+                ['cmid' => $context->instanceid, 'userid' => $userid],
+            );
             $DB->delete_records('local_unifiedgrader_segcomment', [
                 'cmid' => $context->instanceid,
                 'authorid' => $userid,
@@ -842,9 +911,12 @@ class provider implements
 
         [$insql11, $inparams11] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid11');
         [$insql12, $inparams12] = $DB->get_in_or_equal($userids, SQL_PARAMS_NAMED, 'uid12');
+        // Marks on a team's submission stay for the rest of the team, unless
+        // their author is one of the users.
         $DB->delete_records_select(
             'local_unifiedgrader_segcomment',
-            "cmid = :cmid7 AND (userid {$insql11} OR authorid {$insql12})",
+            "cmid = :cmid7 AND ((userid {$insql11} AND submissionid NOT IN (
+                SELECT s.id FROM {assign_submission} s WHERE s.userid = 0)) OR authorid {$insql12})",
             array_merge(['cmid7' => $context->instanceid], $inparams11, $inparams12),
         );
 

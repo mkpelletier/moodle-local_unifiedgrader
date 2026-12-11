@@ -97,6 +97,8 @@ class save_annotated_pdf extends external_api {
         }
 
         $fs = get_file_storage();
+        // The student's own path, or the team's on a team assignment.
+        $path = \local_unifiedgrader\annotation_manager::annotated_pdf_path($params['cmid'], $params['userid']);
 
         // Delete any existing annotated PDF for this combination.
         $existing = $fs->get_file(
@@ -104,7 +106,7 @@ class save_annotated_pdf extends external_api {
             'local_unifiedgrader',
             'annotatedpdf',
             $params['fileid'],
-            '/' . $params['userid'] . '/',
+            $path,
             $params['filename'],
         );
         if ($existing) {
@@ -117,7 +119,7 @@ class save_annotated_pdf extends external_api {
             'component' => 'local_unifiedgrader',
             'filearea' => 'annotatedpdf',
             'itemid' => $params['fileid'],
-            'filepath' => '/' . $params['userid'] . '/',
+            'filepath' => $path,
             'filename' => $params['filename'],
         ];
         $fs->create_file_from_string($filerecord, $pdfbytes);

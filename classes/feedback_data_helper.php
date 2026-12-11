@@ -605,11 +605,9 @@ class feedback_data_helper {
         $rows = [];
 
         // UG Fabric.js annotations — one DB row per page, many comments per row.
-        $annotrows = $DB->get_records(
-            'local_unifiedgrader_annot',
-            ['cmid' => $cmid, 'userid' => $userid],
-            'pagenum ASC',
-        );
+        // The team's, on a team assignment.
+        [$annotwhere, $annotparams] = team_marks::annotation_where($cmid, $userid);
+        $annotrows = $DB->get_records_select('local_unifiedgrader_annot', $annotwhere, $annotparams, 'pagenum ASC');
         foreach ($annotrows as $annot) {
             $texts = annotation_comment_list_builder::extract_page_texts((string) $annot->annotationdata);
             foreach ($texts as $text) {
@@ -726,9 +724,12 @@ class feedback_data_helper {
 
         // Document order (page, then offset) so the numbering matches the pins the
         // grader placed top-to-bottom.
-        $rows = $DB->get_records(
+        // The team's, on a team assignment.
+        [$segwhere, $segparams] = team_marks::segment_where($cmid, $userid, $attempt);
+        $rows = $DB->get_records_select(
             'local_unifiedgrader_segcomment',
-            ['cmid' => $cmid, 'userid' => $userid, 'attemptnumber' => $attempt],
+            $segwhere,
+            $segparams,
             'page ASC, startoffset ASC, timecreated ASC',
         );
         if (empty($rows)) {
@@ -836,9 +837,12 @@ class feedback_data_helper {
         if (!$DB->get_manager()->table_exists('local_unifiedgrader_segcomment')) {
             return $result;
         }
-        $rows = $DB->get_records(
+        // The team's, on a team assignment.
+        [$segwhere, $segparams] = team_marks::segment_where($cmid, $userid, $attempt);
+        $rows = $DB->get_records_select(
             'local_unifiedgrader_segcomment',
-            ['cmid' => $cmid, 'userid' => $userid, 'attemptnumber' => $attempt],
+            $segwhere,
+            $segparams,
             'page ASC, startoffset ASC, timecreated ASC',
         );
         if (!$rows) {

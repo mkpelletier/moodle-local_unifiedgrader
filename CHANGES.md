@@ -1,5 +1,18 @@
 # Changelog
 
+## v3.1.0 (2026121100)
+
+### New: grade a group assignment once for the whole team (issue #26)
+
+- On a group submission, a switch above the save button applies the grade and feedback to every member of the student's team. It is on by default and remembered per teacher and activity; it is greyed out for a student not in exactly one group.
+- Before replacing a member's own grade or feedback, the grader asks first, and can save for the open student only. A member who could not be graded is named in a warning.
+- Annotations on a team's submission are shared by the whole team. On upgrade, the members' existing annotations on a team submission are combined.
+
+### Fixed
+
+- Text marks could not be added to a group submission.
+- The feedback PDF download could include a file the student did not submit.
+
 ## v3.0.10 (2026121000)
 
 ### Fixed: the comments popup cut off on activity pages (issue #25)

@@ -136,6 +136,20 @@ abstract class base_adapter {
     abstract public function is_grade_released(int $userid): bool;
 
     /**
+     * The team a student submits with, so one grade can be applied to every member.
+     *
+     * Only assignments with team submissions have teams; every other activity
+     * grades students one at a time.
+     *
+     * @param int $userid The student on screen.
+     * @return array|null ['groupid' => int, 'name' => string, 'userids' => int[],
+     *         'attemptnumber' => int], or null when there is no team to apply to.
+     */
+    public function get_grading_team(int $userid): ?array {
+        return null;
+    }
+
+    /**
      * Deliberate reset: clear the saved grade for this user and remove any
      * orphan submission row that was created without the student actually
      * submitting anything (e.g. by accidental teacher interaction with the

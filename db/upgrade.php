@@ -557,5 +557,14 @@ function xmldb_local_unifiedgrader_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026101601, 'local', 'unifiedgrader');
     }
 
+    if ($oldversion < 2026121001) {
+        // Drawn marks on a team assignment now belong to the team (issue #26):
+        // combine what was stored under individual members.
+        require_once(__DIR__ . '/upgradelib.php');
+        local_unifiedgrader_combine_team_annotations();
+
+        upgrade_plugin_savepoint(true, 2026121001, 'local', 'unifiedgrader');
+    }
+
     return true;
 }

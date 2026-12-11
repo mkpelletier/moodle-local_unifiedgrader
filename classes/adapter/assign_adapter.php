@@ -2358,6 +2358,127 @@ class assign_adapter extends base_adapter {
      * @return string
      */
     /**
+     * The team a student submits with, so one grade can be applied to every member.
+     *
+     * Follows mod_assign: the team is the student's submission group, and its
+     * members are the participants whose submission group it is. A student in
+     * no group, or in more than one, has none. mod_assign would treat them as
+     * one "default group" and grade every such student at once, which is never
+     * what a teacher applying a grade to a team means.
+     *
+     * The attempt is the team's latest one before the save, so a save that
+     * reopens the submission cannot move later members onto the new attempt.
+     *
+     * @param int $userid The student on screen.
+     * @return array|null ['groupid' => int, 'name' => string, 'userids' => int[],
+     *         'attemptnumber' => int], or null when there is no team to apply to.
+     */
+    public function get_grading_team(int $userid): ?array {
+        if (empty($this->assign->get_instance()->teamsubmission)) {
+            return null;
+        }
+        $group = $this->assign->get_submission_group($userid);
+        if (!$group) {
+            return null;
+        }
+        $members = $this->assign->get_submission_group_members(
+            (int) $group->id,
+            true,
+            $this->assign->show_only_active_users(),
+        );
+        $submission = $this->assign->get_group_submission($userid, (int) $group->id, false);
+        return [
+            'groupid' => (int) $group->id,
+            'name' => format_string($group->name, true, ['context' => $this->context]),
+            'userids' => array_values(array_map(fn($member) => (int) $member->id, $members)),
+            'attemptnumber' => $submission ? (int) $submission->attemptnumber : -1,
+        ];
+    }
+
+    /**
+     * What the marking panel shows about a student's team.
+     *
+     * @param int $userid The student on screen.
+     * @param int $attemptnumber The attempt on screen, or -1 for the latest.
+     * @return array|null Null when the assignment has no team submissions. Otherwise
+     *         'state' ('team', or 'nogroup' for a student not in exactly one group),
+     *         'name' and 'members' ([['id', 'fullname']], both left empty under blind
+     *         marking), 'membercount', and 'othersdiffer': how many other members
+     *         already have a grade or feedback different from this student's.
+     */
+    public function get_team_summary(int $userid, int $attemptnumber = -1): ?array {
+        global $DB;
+
+        $instance = $this->assign->get_instance();
+        if (empty($instance->teamsubmission)) {
+            return null;
+        }
+        $team = $this->get_grading_team($userid);
+        if (!$team) {
+            return ['state' => 'nogroup', 'name' => '', 'members' => [], 'membercount' => 0, 'othersdiffer' => 0];
+        }
+
+        $blind = !empty($instance->blindmarking);
+        $members = [];
+        if (!$blind) {
+            $users = $DB->get_records_list('user', 'id', $team['userids'], '', implode(',', array_merge(
+                ['id'],
+                \core_user\fields::get_name_fields(),
+            )));
+            foreach ($team['userids'] as $memberid) {
+                if (isset($users[$memberid])) {
+                    $members[] = ['id' => $memberid, 'fullname' => fullname($users[$memberid])];
+                }
+            }
+        }
+
+        // Compared with what this student has, as the save would leave them all.
+        $attempt = $attemptnumber >= 0 ? $attemptnumber : $team['attemptnumber'];
+        [$owngrade, $ownfeedback] = $this->grade_and_feedback($userid, $attempt);
+        $othersdiffer = 0;
+        foreach ($team['userids'] as $memberid) {
+            if ($memberid === $userid) {
+                continue;
+            }
+            [$grade, $feedback] = $this->grade_and_feedback($memberid, $attempt);
+            $hasown = $grade !== null || $feedback !== '';
+            if ($hasown && ($grade !== $owngrade || $feedback !== $ownfeedback)) {
+                $othersdiffer++;
+            }
+        }
+
+        return [
+            'state' => 'team',
+            'name' => $blind ? '' : $team['name'],
+            'members' => $members,
+            'membercount' => count($team['userids']),
+            'othersdiffer' => $othersdiffer,
+        ];
+    }
+
+    /**
+     * A student's saved grade and feedback text on one attempt.
+     *
+     * @param int $userid The student.
+     * @param int $attemptnumber The attempt.
+     * @return array [?float $grade (null when ungraded), string $feedback]
+     */
+    private function grade_and_feedback(int $userid, int $attemptnumber): array {
+        global $DB;
+
+        $grade = $this->assign->get_user_grade($userid, false, $attemptnumber);
+        if (!$grade) {
+            return [null, ''];
+        }
+        $feedback = '';
+        if ($this->has_feedback_plugin('comments')) {
+            $feedback = trim((string) $DB->get_field('assignfeedback_comments', 'commenttext', ['grade' => $grade->id]));
+        }
+        $value = ($grade->grade !== null && (float) $grade->grade >= 0) ? round((float) $grade->grade, 5) : null;
+        return [$value, $feedback];
+    }
+
+    /**
      * Get the submission for a user, handling both individual and group submissions.
      *
      * When team submission is enabled, the submission is stored with userid=0

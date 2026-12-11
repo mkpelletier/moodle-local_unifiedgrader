@@ -155,7 +155,8 @@ class get_segment_comments extends external_api {
         require_once($CFG->dirroot . '/mod/assign/locallib.php');
         [$course, $cminfo] = get_course_and_cm_from_cmid($cmid, 'assign');
         $assign = new \assign($context, $cminfo, $course);
-        $submission = $assign->get_user_submission($userid, false, $attempt >= 0 ? $attempt : -1);
+        // The team's submission on a team assignment: a member has none of their own.
+        $submission = \local_unifiedgrader\team_marks::submission($assign, $userid, $attempt >= 0 ? $attempt : -1);
         return $submission ? (int) $submission->attemptnumber : $attempt;
     }
 

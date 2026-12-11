@@ -24,6 +24,8 @@
 import {BaseComponent} from 'core/reactive';
 import Templates from 'core/templates';
 import Notification from 'core/notification';
+import ModalEvents from 'core/modal_events';
+import ModalSaveCancel from 'core/modal_save_cancel';
 import Pending from 'core/pending';
 import {get_string as getString} from 'core/str';
 import {getInstanceForElementId, setupForTarget} from 'editor_tiny/editor';
@@ -53,6 +55,10 @@ export default class extends BaseComponent {
             ADVANCED_GRADING: '[data-region="advanced-grading"]',
             FEEDBACK_INPUT: '[data-action="feedback-input"]',
             SAVE_GRADE_BTN: '[data-action="save-grade"]',
+            TEAM_APPLY: '[data-region="team-apply"]',
+            TEAM_APPLY_SWITCH: '[data-action="apply-to-team"]',
+            TEAM_APPLY_LABEL: '[data-region="team-apply-label"]',
+            TEAM_APPLY_NOTE: '[data-region="team-apply-note"]',
             NOTES_LIST: '[data-region="notes-list"]',
             NO_NOTES: '[data-region="no-notes"]',
             NOTE_EDITOR: '[data-region="note-editor"]',
@@ -156,6 +162,10 @@ export default class extends BaseComponent {
         this._autoSaveTimer = null;
         this._suppressAutoSave = false;
         this._saveInFlight = false;
+        /** @type {?number} The student whose team the teacher agreed to overwrite. */
+        this._teamConfirmedFor = null;
+        /** @type {?Promise<boolean>} The open apply-to-team question, if any. */
+        this._teamPrompt = null;
         this._reportButtonLabel = 'Report academic impropriety';
         // Default label for the standalone grade-pane referral button; captured
         // from the rendered span on init, with this English fallback for safety.
@@ -187,6 +197,8 @@ export default class extends BaseComponent {
             {watch: 'submission:updated', handler: this._renderLateIndicator},
             {watch: 'submission:updated', handler: this._renderPlagiarism},
             {watch: 'grade:updated', handler: this._renderGrade},
+            {watch: 'grade:updated', handler: this._renderTeamApply},
+            {watch: 'ui.applyToTeam:updated', handler: this._renderTeamApply},
             {watch: 'state.notes:updated', handler: this._renderNotes},
             {watch: 'state.penalties:updated', handler: this._renderPenalties},
             {watch: 'state.referrals:updated', handler: this._renderReferral},
@@ -463,6 +475,14 @@ export default class extends BaseComponent {
         const saveBtn = this.getElement(this.selectors.SAVE_GRADE_BTN);
         if (saveBtn) {
             saveBtn.addEventListener('click', () => this._handleSaveGrade());
+        }
+
+        // Apply to the whole team (team assignments only).
+        const teamSwitch = this.getElement(this.selectors.TEAM_APPLY_SWITCH);
+        if (teamSwitch) {
+            teamSwitch.addEventListener('change', () => {
+                this.reactive.dispatch('setApplyToTeam', this.reactive.state.activity.cmid, teamSwitch.checked);
+            });
         }
 
         // Edit feedback button.
@@ -3707,6 +3727,139 @@ export default class extends BaseComponent {
     }
 
     /**
+     * Show the apply-to-team switch for a student on a team assignment.
+     *
+     * Hidden elsewhere. Greyed out, with a note, for a student who is not in
+     * exactly one group: they have no team, so only they are graded.
+     */
+    async _renderTeamApply() {
+        const region = this.getElement(this.selectors.TEAM_APPLY);
+        if (!region) {
+            return;
+        }
+        const team = this.reactive.state.grade?.team;
+        if (!team || !team.state) {
+            region.classList.add('d-none');
+            return;
+        }
+        const toggle = this.getElement(this.selectors.TEAM_APPLY_SWITCH);
+        const label = this.getElement(this.selectors.TEAM_APPLY_LABEL);
+        const note = this.getElement(this.selectors.TEAM_APPLY_NOTE);
+        const on = !!this.reactive.state.ui.applyToTeam;
+
+        let labeltext;
+        let notetext = '';
+        let notewarning = false;
+        if (team.state === 'team') {
+            labeltext = team.name
+                ? await getString('applytoteam', 'local_unifiedgrader', {count: team.membercount, name: team.name})
+                : await getString('applytoteam_blind', 'local_unifiedgrader', team.membercount);
+            if (on && team.othersdiffer > 0) {
+                notetext = await getString(
+                    team.othersdiffer === 1 ? 'applytoteam_differ_one' : 'applytoteam_differ',
+                    'local_unifiedgrader',
+                    team.othersdiffer,
+                );
+                notewarning = true;
+            }
+        } else {
+            labeltext = await getString('applytoteam_generic', 'local_unifiedgrader');
+            notetext = await getString('applytoteam_nogroup', 'local_unifiedgrader');
+        }
+
+        toggle.disabled = team.state !== 'team';
+        toggle.checked = team.state === 'team' && on;
+        label.textContent = labeltext;
+        // The members, on hover: none under blind marking.
+        const names = (team.members || []).map((member) => member.fullname);
+        region.title = names.length
+            ? await getString('applytoteam_members', 'local_unifiedgrader', names.join(', '))
+            : '';
+        note.textContent = notetext;
+        note.classList.toggle('d-none', notetext === '');
+        note.classList.toggle('text-warning-emphasis', notewarning);
+        note.classList.toggle('text-muted', !notewarning);
+        region.classList.remove('d-none');
+    }
+
+    /**
+     * Whether this save would replace other team members' own grade or feedback
+     * without the teacher having said so for this student yet.
+     *
+     * @returns {boolean}
+     */
+    _needsTeamConfirmation() {
+        const state = this.reactive.state;
+        const team = state.grade?.team;
+        if (!team || team.state !== 'team' || !state.ui.applyToTeam || !(team.othersdiffer > 0)) {
+            return false;
+        }
+        // "--" is a reset of this student alone.
+        const gradeInput = this.getElement(this.selectors.GRADE_INPUT);
+        if (gradeInput && gradeInput.value === '--') {
+            return false;
+        }
+        return this._teamConfirmedFor !== state.currentUser.id;
+    }
+
+    /**
+     * Ask whether to replace the other members' grades, or save for this student only.
+     *
+     * One question at a time: a save started while it is open waits for the
+     * same answer.
+     *
+     * @returns {Promise<boolean>} Whether to go ahead with the save.
+     */
+    _confirmTeamSave() {
+        if (this._teamPrompt) {
+            return this._teamPrompt.then(() => false);
+        }
+        const state = this.reactive.state;
+        const userid = state.currentUser.id;
+        const count = state.grade.team.othersdiffer;
+        this._teamPrompt = (async() => {
+            const [title, body, replace, single] = await Promise.all([
+                getString('applytoteam_confirm_title', 'local_unifiedgrader'),
+                getString(count === 1 ? 'applytoteam_confirm_one' : 'applytoteam_confirm', 'local_unifiedgrader', count),
+                getString('applytoteam_confirm_replace', 'local_unifiedgrader'),
+                getString('applytoteam_confirm_single', 'local_unifiedgrader'),
+            ]);
+            const modal = await ModalSaveCancel.create({
+                title,
+                body,
+                buttons: {save: replace, cancel: single},
+                removeOnClose: true,
+                show: true,
+            });
+            return new Promise((resolve) => {
+                let answered = false;
+                modal.getRoot().on(ModalEvents.save, () => {
+                    answered = true;
+                    this._teamConfirmedFor = userid;
+                    resolve(true);
+                });
+                modal.getRoot().on(ModalEvents.cancel, () => {
+                    answered = true;
+                    // Only this student, and from now on: the switch shows it.
+                    // Switched off before the save goes, or it would still go to the team.
+                    this.reactive.dispatch('setApplyToTeam', state.activity.cmid, false)
+                        .then(() => resolve(true))
+                        .catch(() => resolve(false));
+                });
+                // Closed without an answer: nothing is saved yet.
+                modal.getRoot().on(ModalEvents.hidden, () => {
+                    if (!answered) {
+                        resolve(false);
+                    }
+                });
+            });
+        })().finally(() => {
+            this._teamPrompt = null;
+        });
+        return this._teamPrompt;
+    }
+
+    /**
      * Handle save grade action.
      */
     _handleSaveGrade() {
@@ -3733,6 +3886,20 @@ export default class extends BaseComponent {
         // and break the gradebook total. Block the save and leave the
         // per-criterion red flag in place so the teacher can fix it.
         if (!this._validateAllGuideScores()) {
+            return;
+        }
+
+        // The first save of a student whose team mates have a grade or feedback
+        // of their own replaces theirs: ask before doing it. Once answered, the
+        // save goes ahead as the teacher chose.
+        if (this._needsTeamConfirmation()) {
+            const userid = this.reactive.state.currentUser.id;
+            this._confirmTeamSave().then((go) => {
+                if (go && this.reactive.state.currentUser?.id === userid) {
+                    this._handleSaveGrade();
+                }
+                return go;
+            }).catch(Notification.exception);
             return;
         }
 
