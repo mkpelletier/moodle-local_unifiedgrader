@@ -1,0 +1,34 @@
+{{!
+    This file is part of Moodle - http://moodle.org/
+
+    Moodle is free software: you can redistribute it and/or modify
+    it under the terms of the GNU General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+
+    Moodle is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU General Public License for more details.
+
+    You should have received a copy of the GNU General Public License
+    along with Moodle.  If not, see <http://www.gnu.org/licenses/>.
+}}
+{{!
+    @template local_unifiedgrader/fill_bar
+
+    The grader's own bar under a panel that fills the marking side (grader API version 4): the grade as it
+    stands, whether it is saved, and the grader's Save button. Shown only while a panel fills the marking side;
+    the marking panel keeps it up to date and saves through its usual path.
+
+    Context variables required:
+    * None
+
+    Example context (json):
+    {}
+}}
+<div class="local-unifiedgrader-fillbar" data-region="ug-fillbar">
+    <span class="local-unifiedgrader-fillbar-total" data-region="ug-fillbar-total"></span>
+    <span class="local-unifiedgrader-fillbar-state" data-region="ug-fillbar-state" role="status"></span>
+    <button type="button" class="btn btn-primary" data-action="ug-fillbar-save">{{#str}} savefeedback, local_unifiedgrader {{/str}}</button>
+</div>

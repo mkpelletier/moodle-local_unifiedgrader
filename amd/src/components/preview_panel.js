@@ -29,6 +29,7 @@ import {BaseComponent} from 'core/reactive';
 import {getString} from 'core/str';
 import PdfViewer from 'local_unifiedgrader/components/pdf_viewer';
 import {iconForFile} from 'local_unifiedgrader/lib/file_icons';
+import {markInElement, clearMarks} from 'local_unifiedgrader/lib/text_locate';
 
 export default class extends BaseComponent {
 
@@ -1999,6 +2000,134 @@ export default class extends BaseComponent {
                 el.classList.toggle('btn-primary', isActive);
             });
         });
+    }
+
+    // --- Public API (through grader_api.showInPreview) ---------------------------
+
+    /**
+     * Find the submission file a target names, by id or else by file name.
+     *
+     * @param {object} target {fileid, filename}.
+     * @return {object|null} The file.
+     */
+    _apiFindFile(target) {
+        const files = this.reactive.state.submission?.files || [];
+        const fileid = Number(target.fileid) || 0;
+        if (fileid) {
+            return files.find((f) => Number(f.fileid) === fileid) || null;
+        }
+        const name = String(target.filename || '').trim().toLowerCase();
+        return name ? (files.find((f) => String(f.filename).toLowerCase() === name) || null) : null;
+    }
+
+    /**
+     * Wait for an iframe to finish loading, or give up.
+     *
+     * @param {HTMLIFrameElement} iframe The frame.
+     * @return {Promise<Document|null>} Its document, when it can be read.
+     */
+    async _apiFrameDocument(iframe) {
+        const until = Date.now() + 15000;
+        const readable = () => {
+            try {
+                const doc = iframe.contentDocument;
+                return doc && doc.readyState === 'complete' && doc.location.href !== 'about:blank' ? doc : null;
+            } catch (e) {
+                // Another origin: it cannot be searched.
+                return null;
+            }
+        };
+        while (!readable() && Date.now() < until) {
+            await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return readable();
+    }
+
+    /**
+     * Show a passage of the submission: open its file, or the online text, and mark the words.
+     *
+     * @param {object} target What to show.
+     * @param {number} [target.fileid] The file's id.
+     * @param {string} [target.filename] The file's name, when the id is not known.
+     * @param {number} [target.page] Page, from 1.
+     * @param {string} [target.text] Words to find.
+     * @param {number} [target.occurrence] Which occurrence, from 1.
+     * @return {Promise<{found: (string|boolean), page: number, element: (HTMLElement|null), partial: boolean}>}
+     */
+    async apiShowInPreview(target) {
+        const none = {found: false, page: 0, element: null, partial: false};
+        const text = String(target.text || '');
+        const page = Number(target.page) || 0;
+        const occurrence = Math.max(1, Number(target.occurrence) || 1);
+        this.apiClearMark();
+
+        const file = this._apiFindFile(target);
+        if (file) {
+            if (!this._isAnnotatable(file)) {
+                return none;
+            }
+            let viewer = this._pdfViewer;
+            if (this._multiview) {
+                const pane = ['a', 'b'].find((p) => this._paneFile[p] === Number(file.fileid)) || this._activePane;
+                if (this._paneFile[pane] !== Number(file.fileid)) {
+                    this.showFileInPane(file, pane);
+                }
+                viewer = this._panePdf[pane];
+            } else if (String(this._currentFileId) !== String(file.fileid)) {
+                this._previewFile(file);
+            }
+            if (!viewer) {
+                return none;
+            }
+            return viewer.apiShowText({url: file.previewurl || file.url, page, text, occurrence});
+        }
+
+        if (target.fileid || target.filename || !text || this._multiview) {
+            return none;
+        }
+
+        // The online text, or other submission content.
+        if (this._currentFileId !== null) {
+            this._showSubmissionContent();
+            this._highlightFileButton('content');
+        }
+        const textView = this.getElement(this.selectors.TEXT_ANNOT_VIEW);
+        const docPreview = this.getElement(this.selectors.DOCUMENT_PREVIEW);
+        let marked = null;
+        if (textView && !textView.classList.contains('d-none')) {
+            marked = markInElement(textView, text, occurrence);
+        } else if (docPreview && !docPreview.classList.contains('d-none')) {
+            const doc = await this._apiFrameDocument(this.getElement(this.selectors.PREVIEW_IFRAME));
+            if (doc?.body) {
+                this._apiMarkedDoc = doc;
+                marked = markInElement(doc.body, text, occurrence);
+            }
+        }
+        if (!marked) {
+            return none;
+        }
+        marked.first.scrollIntoView({behavior: 'smooth', block: 'center'});
+        return {found: 'text', page: 0, element: marked.first, partial: marked.partial};
+    }
+
+    /**
+     * Remove what apiShowInPreview() marked.
+     */
+    apiClearMark() {
+        this._pdfViewer?.apiClearMark();
+        Object.values(this._panePdf).forEach((viewer) => viewer?.apiClearMark());
+        const textView = this.getElement(this.selectors.TEXT_ANNOT_VIEW);
+        if (textView) {
+            clearMarks(textView);
+        }
+        try {
+            if (this._apiMarkedDoc?.body) {
+                clearMarks(this._apiMarkedDoc.body);
+            }
+        } catch (e) {
+            // The frame has moved on.
+        }
+        this._apiMarkedDoc = null;
     }
 
     /**

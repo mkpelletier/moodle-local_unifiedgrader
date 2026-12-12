@@ -153,4 +153,48 @@ final class ext_panels_test extends \advanced_testcase {
         $this->assertSame([], $rows);
         $this->assertDebuggingCalled();
     }
+
+    /**
+     * A panel goes at the end unless it asks to sit before the teacher notes.
+     */
+    public function test_placement(): void {
+        $this->resetAfterTest();
+        $hook = $this->make_hook();
+        $hook->add_panel('last', 'Last', 'local_x/y');
+        $hook->add_panel('early', 'Early', 'local_x/y', [], grader_panels::PLACEMENT_BEFORE_NOTES);
+        $panels = $hook->get_panels();
+        $this->assertSame(grader_panels::PLACEMENT_END, $panels[0]['placement']);
+        $this->assertSame(grader_panels::PLACEMENT_BEFORE_NOTES, $panels[1]['placement']);
+    }
+
+    /**
+     * An unknown placement is refused.
+     */
+    public function test_invalid_placement(): void {
+        $this->resetAfterTest();
+        $hook = $this->make_hook();
+        $this->expectException(\coding_exception::class);
+        $hook->add_panel('abc', 'Title', 'local_x/y', [], 'top');
+    }
+
+    /**
+     * The template data lists every panel, and each placement on its own.
+     */
+    public function test_template_data_splits_by_placement(): void {
+        $this->resetAfterTest();
+        $hook = $this->make_hook();
+        $this->redirectHook(grader_panels::class, function (grader_panels $h): void {
+            $h->add_panel('one', 'One', 'local_x/y');
+            $h->add_panel('two', 'Two', 'local_x/y', [], grader_panels::PLACEMENT_BEFORE_NOTES);
+        });
+        $data = ext_panels::template_data(ext_panels::collect($hook->get_context(), $hook->get_cm(), 'assign', 7));
+        $this->assertTrue($data['hasextpanels']);
+        $this->assertCount(2, $data['extpanels']);
+        $this->assertSame(['one'], array_column($data['extpanelsend'], 'id'));
+        $this->assertSame(['two'], array_column($data['extpanelsbeforenotes'], 'id'));
+
+        $none = ext_panels::template_data([]);
+        $this->assertFalse($none['hasextpanels']);
+        $this->assertSame([], $none['extpanelsbeforenotes']);
+    }
 }

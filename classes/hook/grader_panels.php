@@ -29,6 +29,12 @@ namespace local_unifiedgrader\hook;
 #[\core\attribute\label('Allows plugins to add a panel to the marking side of the Unified Grader.')]
 #[\core\attribute\tags('grading')]
 final class grader_panels {
+    /** @var string Placement: after everything else on the marking side (the default). */
+    public const PLACEMENT_END = 'end';
+
+    /** @var string Placement: just above the teacher notes, below the feedback files. */
+    public const PLACEMENT_BEFORE_NOTES = 'before_notes';
+
     /** @var array[] Panels added so far, keyed by id, in the order they were added. */
     private array $panels = [];
 
@@ -98,9 +104,18 @@ final class grader_panels {
      * @param string $title Plain text title (it is escaped when shown).
      * @param string $amdmodule AMD module name, such as local_example/grader_panel.
      * @param array $args Arguments for the module; scalars and arrays that can be JSON encoded.
-     * @throws \coding_exception When the id or module name is invalid, the id is taken, or args cannot be encoded.
+     * @param string $placement Where the card goes: self::PLACEMENT_END (default) or self::PLACEMENT_BEFORE_NOTES.
+     *     Without teacher notes, PLACEMENT_BEFORE_NOTES is where the notes would be.
+     * @throws \coding_exception When the id, module name or placement is invalid, the id is taken,
+     *     or args cannot be encoded.
      */
-    public function add_panel(string $id, string $title, string $amdmodule, array $args = []): void {
+    public function add_panel(
+        string $id,
+        string $title,
+        string $amdmodule,
+        array $args = [],
+        string $placement = self::PLACEMENT_END,
+    ): void {
         if (!preg_match('/^[a-z][a-z0-9_]*$/', $id)) {
             throw new \coding_exception('Invalid grader panel id: ' . $id);
         }
@@ -110,6 +125,9 @@ final class grader_panels {
         if (!preg_match('/^[a-z][a-z0-9_]*\/[a-z][a-z0-9_\/]*$/', $amdmodule)) {
             throw new \coding_exception('Invalid grader panel AMD module: ' . $amdmodule);
         }
+        if (!in_array($placement, [self::PLACEMENT_END, self::PLACEMENT_BEFORE_NOTES], true)) {
+            throw new \coding_exception('Invalid grader panel placement: ' . $placement);
+        }
         if (json_encode($args) === false) {
             throw new \coding_exception('Grader panel args must be JSON serialisable.');
         }
@@ -118,13 +136,14 @@ final class grader_panels {
             'title' => $title,
             'amdmodule' => $amdmodule,
             'args' => $args,
+            'placement' => $placement,
         ];
     }
 
     /**
      * The panels added so far, in the order they were added.
      *
-     * @return array[] Each with keys id, title, amdmodule and args.
+     * @return array[] Each with keys id, title, amdmodule, args and placement.
      */
     public function get_panels(): array {
         return array_values($this->panels);

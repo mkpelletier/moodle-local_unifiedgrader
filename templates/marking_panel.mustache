@@ -415,6 +415,11 @@
     </div>
     {{/hasfeedbackfileplugin}}
 
+    {{! Panels other plugins place before the teacher notes (grader_panels hook) }}
+    {{#extpanelsbeforenotes}}
+    {{> local_unifiedgrader/ext_panel }}
+    {{/extpanelsbeforenotes}}
+
     {{! Teacher notes section }}
     {{#canviewnotes}}
     <div data-region="notes-section" class="card mb-3">

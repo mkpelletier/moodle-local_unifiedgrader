@@ -34,7 +34,7 @@ class ext_panels {
      * @param \cm_info $cm The activity.
      * @param string $activitytype The adapter type the grader uses (assign, forum, quiz, bbb).
      * @param int $viewerid The user opening the grader.
-     * @return array[] Template rows with keys id, title, amdmodule and argsjson; empty when there are none.
+     * @return array[] Template rows with keys id, title, amdmodule, argsjson and placement; empty when there are none.
      */
     public static function collect(
         \context_module $context,
@@ -58,8 +58,27 @@ class ext_panels {
                 'title' => $panel['title'],
                 'amdmodule' => $panel['amdmodule'],
                 'argsjson' => json_encode($panel['args']),
+                'placement' => $panel['placement'],
             ];
         }
         return $rows;
+    }
+
+    /**
+     * Template data for the panels: the full list, and the list for each placement.
+     *
+     * @param array[] $rows Rows from collect().
+     * @return array Keys extpanels, hasextpanels, extpanelsend and extpanelsbeforenotes.
+     */
+    public static function template_data(array $rows): array {
+        $at = fn(string $placement): array => array_values(
+            array_filter($rows, fn(array $row): bool => $row['placement'] === $placement)
+        );
+        return [
+            'extpanels' => $rows,
+            'hasextpanels' => !empty($rows),
+            'extpanelsend' => $at(\local_unifiedgrader\hook\grader_panels::PLACEMENT_END),
+            'extpanelsbeforenotes' => $at(\local_unifiedgrader\hook\grader_panels::PLACEMENT_BEFORE_NOTES),
+        ];
     }
 }

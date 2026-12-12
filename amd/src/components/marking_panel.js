@@ -27,12 +27,13 @@ import Notification from 'core/notification';
 import ModalEvents from 'core/modal_events';
 import ModalSaveCancel from 'core/modal_save_cancel';
 import Pending from 'core/pending';
-import {get_string as getString} from 'core/str';
+import {get_string as getString, get_strings as getStrings} from 'core/str';
 import {getInstanceForElementId, setupForTarget} from 'editor_tiny/editor';
 import CommentLibraryPopout from 'local_unifiedgrader/components/comment_library_popout';
 import PenaltyPopout from 'local_unifiedgrader/components/penalty_popout';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
+import {confirmLeavingSuggestions, htmlToText, textToHtml} from 'local_unifiedgrader/grader_api';
 
 export default class extends BaseComponent {
 
@@ -217,6 +218,7 @@ export default class extends BaseComponent {
      */
     stateReady(state) {
         this._setupEventListeners();
+        this._setupFillBar();
         this._updateMaxGrade(state);
 
         // Listen for save requests from other components (e.g. student navigator before switch).
@@ -318,10 +320,15 @@ export default class extends BaseComponent {
         // Attempt selector change handler.
         const attemptSelect = this.getElement(this.selectors.ATTEMPT_SELECT);
         if (attemptSelect) {
-            attemptSelect.addEventListener('change', (e) => {
+            attemptSelect.addEventListener('change', async(e) => {
                 const attemptnumber = parseInt(e.target.value, 10);
                 const currentState = this.reactive.state;
                 if (attemptnumber !== currentState.submission.attemptnumber) {
+                    // Criteria filled from another plugin's suggestions and not yet reviewed: ask first.
+                    if (!await confirmLeavingSuggestions()) {
+                        e.target.value = String(currentState.submission.attemptnumber);
+                        return;
+                    }
                     this.reactive.dispatch(
                         'loadAttempt',
                         currentState.activity.cmid,
@@ -388,6 +395,20 @@ export default class extends BaseComponent {
                     DirtyTracker.markDirty('grade');
                     this._cacheGradeValue();
                 }
+                // The teacher changed a criterion another plugin filled (grader_api.fillCriterion).
+                if (e.isTrusted) {
+                    this._teacherEditedCriterion(e.target.closest('[data-criterionrow]'));
+                }
+                this._criterionChanged(e.target.closest('[data-criterionrow]'));
+            });
+            rubricBody.addEventListener('click', (e) => {
+                if (!e.target.closest('button[data-levelid]')) {
+                    return;
+                }
+                if (e.isTrusted) {
+                    this._teacherEditedCriterion(e.target.closest('[data-criterionrow]'));
+                }
+                this._criterionChanged(e.target.closest('[data-criterionrow]'));
             });
 
             // Auto-save when focus leaves the rubric/guide entirely.
@@ -1344,6 +1365,9 @@ export default class extends BaseComponent {
      */
     async _updateUI({state}) {
         const saveBtn = this.getElement(this.selectors.SAVE_GRADE_BTN);
+        const wasSaving = this._wasSaving;
+        this._wasSaving = Boolean(state.ui.saving);
+        this._refreshFillBar(Boolean(state.ui.saving), Boolean(wasSaving));
         if (saveBtn) {
             if (state.ui.saving) {
                 saveBtn.disabled = true;
@@ -1354,6 +1378,11 @@ export default class extends BaseComponent {
 
                 // Save cycle complete — allow future saves.
                 this._saveInFlight = false;
+
+                // A save took in what other plugins filled: their badges no longer apply.
+                if (wasSaving) {
+                    this._clearCriterionNotes(true);
+                }
 
                 // When saving transitions to false, the save completed — mark clean.
                 const gradeInputEl = this.getElement(this.selectors.GRADE_INPUT);
@@ -1442,6 +1471,7 @@ export default class extends BaseComponent {
         // Percentages don't apply to scale-based grading.
         if (this.reactive.state.activity?.usescale) {
             percentEl.textContent = '';
+            this._refreshFillBar();
             return;
         }
 
@@ -1451,12 +1481,14 @@ export default class extends BaseComponent {
 
         if (isNaN(rawGrade) || rawGrade < 0) {
             percentEl.textContent = '';
+            this._refreshFillBar();
             return;
         }
 
         // Show the raw grade percentage (before penalties).
         const pct = Math.round((rawGrade / maxgrade) * 100);
         percentEl.textContent = '(' + pct + '%)';
+        this._refreshFillBar();
     }
 
     /**
@@ -2100,6 +2132,11 @@ export default class extends BaseComponent {
             return;
         }
 
+        // Badges another plugin put on criteria belong to the student they were filled for.
+        if (isFreshRender) {
+            this._clearCriterionNotes(false);
+        }
+
         // Suppress focusout auto-save during re-rendering. Without this,
         // destroying a focused textarea via innerHTML triggers focusout →
         // auto-save → re-render → focusout loop.
@@ -2301,6 +2338,7 @@ export default class extends BaseComponent {
         definition.criteria.forEach((criterion) => {
             const row = document.createElement('div');
             row.className = 'border-bottom p-3';
+            row.dataset.criterionrow = criterion.id;
 
             // Criterion description.
             const desc = document.createElement('div');
@@ -2655,7 +2693,7 @@ export default class extends BaseComponent {
      * @param {number} score Level score.
      * @param {HTMLElement} container The level button container.
      */
-    _selectRubricLevel(criterionId, levelId, score, container, isRanged = false) {
+    _selectRubricLevel(criterionId, levelId, score, container, isRanged = false, save = true) {
         if (isRanged) {
             // Picking a band awards its top score; the teacher then adjusts
             // down with the slider or the number box. Keep an existing score if
@@ -2667,7 +2705,7 @@ export default class extends BaseComponent {
                 const current = existing ? existing.grade : null;
                 const inBand = current !== null && current !== undefined
                     && current >= band.start && current <= band.end;
-                this._applyRangedValue(criterionId, inBand ? current : band.end, {save: true});
+                this._applyRangedValue(criterionId, inBand ? current : band.end, {save});
                 return;
             }
         }
@@ -2682,7 +2720,9 @@ export default class extends BaseComponent {
 
         this._updateRubricTotal();
         DirtyTracker.markDirty('grade');
-        this._debouncedAutoSave();
+        if (save) {
+            this._debouncedAutoSave();
+        }
     }
 
     /**
@@ -2873,6 +2913,7 @@ export default class extends BaseComponent {
         definition.criteria.forEach((criterion) => {
             const row = document.createElement('div');
             row.className = 'border-bottom p-3';
+            row.dataset.criterionrow = criterion.id;
 
             // Criterion header: shortname + max score.
             const header = document.createElement('div');
@@ -3147,6 +3188,7 @@ export default class extends BaseComponent {
                 this._guideRemarks[criterionId] = html;
                 DirtyTracker.markDirty('grade');
                 this._cacheGradeValue();
+                this._criterionChanged(textarea.closest('[data-criterionrow]'));
             }
         });
         // The editor lives in an iframe, so leaving it never reaches the
@@ -3700,6 +3742,332 @@ export default class extends BaseComponent {
         }
 
         return '';
+    }
+
+    // --- Public API (through grader_api) ----------------------------------------
+
+    /**
+     * The rubric or marking guide on screen, for grader_api.getCriteria().
+     *
+     * @return {object|null} {method, criteria: [{id, name, maxscore, levels}]}, or null when there is none.
+     */
+    apiGetCriteria() {
+        const definition = this._gradingDefinition;
+        if (!definition || !Array.isArray(definition.criteria) || !definition.criteria.length) {
+            return null;
+        }
+        const ranged = definition.method === 'rubric_ranges';
+        return {
+            method: definition.method,
+            criteria: definition.criteria.map((criterion) => ({
+                id: Number(criterion.id),
+                name: String(criterion.shortname || criterion.description || ''),
+                maxscore: criterion.maxscore !== undefined ? Number(criterion.maxscore) : null,
+                ranged: ranged && Boolean(criterion.isranged),
+                levels: (criterion.levels || []).map((level) => ({
+                    id: Number(level.id),
+                    score: Number(level.score),
+                    definition: String(level.definition || ''),
+                })),
+            })),
+        };
+    }
+
+    /**
+     * Fill one criterion as if the teacher had typed or clicked, without saving.
+     *
+     * @param {number} criterionId Criterion id.
+     * @param {object} values {score, remark} for a marking guide or quiz question, remark being plain text (or
+     *     remarkhtml, HTML, as a rich text comment editor gives it back); {levelid, score} for a rubric.
+     * @param {string|null} note Plain text badge to show on the criterion until the teacher edits it; null for none.
+     * @param {boolean} [edited] Whether this is the teacher's own edit, made in another plugin's panel: no badge, and
+     *     a badge already there goes as if they had typed here.
+     * @return {object|null} The values before, in the same shape, or null when the criterion could not be filled.
+     */
+    apiFillCriterion(criterionId, values, note, edited = false) {
+        const definition = this._gradingDefinition;
+        const body = this.getElement(this.selectors.RUBRIC_BODY);
+        const id = Number(criterionId);
+        const criterion = definition?.criteria?.find((c) => Number(c.id) === id);
+        const row = body?.querySelector('[data-criterionrow="' + id + '"]');
+        if (!criterion || !row || this.reactive.state.ui?.saving) {
+            return null;
+        }
+
+        let previous = null;
+        if (definition.method === 'rubric' || definition.method === 'rubric_ranges') {
+            const sel = this._rubricSelections[id];
+            previous = {levelid: sel ? sel.levelid : null, score: sel ? sel.score : null};
+            const levelid = values.levelid === null ? null : Number(values.levelid);
+            const level = (criterion.levels || []).find((l) => Number(l.id) === levelid);
+            const ranged = definition.method === 'rubric_ranges' && criterion.isranged;
+            if (levelid === null) {
+                if (ranged) {
+                    this._applyRangedValue(id, null, {save: false});
+                } else {
+                    delete this._rubricSelections[id];
+                    row.querySelectorAll('button[data-levelid]').forEach((btn) => {
+                        btn.className = 'btn btn-sm text-start p-2 border btn-outline-secondary';
+                    });
+                    this._updateRubricTotal();
+                    DirtyTracker.markDirty('grade');
+                }
+            } else if (!level) {
+                return null;
+            } else if (ranged && values.score !== undefined && values.score !== null) {
+                this._applyRangedValue(id, values.score, {save: false});
+            } else {
+                const container = row.querySelector('button[data-levelid]')?.parentElement;
+                if (!container) {
+                    return null;
+                }
+                this._selectRubricLevel(id, level.id, level.score, container, ranged, false);
+            }
+            this._cacheGradeValue();
+        } else {
+            const scoreInput = row.querySelector('input[data-criterionid]:not([data-levelid])');
+            const remarkInput = row.querySelector('textarea[data-criterionid]');
+            const editor = this._guideCommentEditors[id] || null;
+            // A rich text editor gives back HTML, which goes back in as it is; a plain box gives back its text.
+            previous = editor
+                ? {score: scoreInput ? scoreInput.value : null, remarkhtml: editor.getContent()}
+                : {score: scoreInput ? scoreInput.value : null, remark: remarkInput ? remarkInput.value : null};
+            if (values.score !== undefined && values.score !== null && scoreInput && !scoreInput.disabled) {
+                scoreInput.value = String(values.score);
+                scoreInput.dispatchEvent(new Event('input', {bubbles: true}));
+            }
+            const hasHtml = values.remarkhtml !== undefined && values.remarkhtml !== null;
+            const hasText = values.remark !== undefined && values.remark !== null;
+            if (editor && (hasHtml || hasText)) {
+                editor.setContent(hasHtml ? String(values.remarkhtml) : textToHtml(values.remark));
+                editor.fire('change');
+            } else if (remarkInput && (hasText || hasHtml)) {
+                const div = document.createElement('div');
+                div.innerHTML = hasHtml ? String(values.remarkhtml) : '';
+                remarkInput.value = hasText ? String(values.remark) : div.textContent;
+                remarkInput.dispatchEvent(new Event('input', {bubbles: true}));
+            }
+        }
+
+        if (edited) {
+            this._teacherEditedCriterion(row);
+        } else {
+            this._setCriterionNote(row, note);
+        }
+        this._criterionChanged(row);
+        return previous;
+    }
+
+    /**
+     * The values of one criterion as they stand on screen, for grader_api.getCriterionValues().
+     *
+     * @param {number} criterionId Criterion id.
+     * @return {object|null} {levelid, score} for a rubric; {score, remark} for a marking guide or quiz question, with
+     *     remarkhtml too when the comment is a rich text editor; null when the criterion is not on screen.
+     */
+    apiGetCriterionValues(criterionId) {
+        const definition = this._gradingDefinition;
+        const id = Number(criterionId);
+        const criterion = definition?.criteria?.find((c) => Number(c.id) === id);
+        const row = this.getElement(this.selectors.RUBRIC_BODY)?.querySelector('[data-criterionrow="' + id + '"]');
+        if (!criterion || !row) {
+            return null;
+        }
+        if (definition.method === 'rubric' || definition.method === 'rubric_ranges') {
+            const sel = this._rubricSelections[id];
+            return {levelid: sel ? sel.levelid : null, score: sel ? sel.score : null};
+        }
+        const scoreInput = row.querySelector('input[data-criterionid]:not([data-levelid])');
+        const remarkInput = row.querySelector('textarea[data-criterionid]');
+        const editor = this._guideCommentEditors[id] || null;
+        const score = scoreInput ? scoreInput.value : null;
+        if (editor) {
+            const html = editor.getContent();
+            return {score, remark: htmlToText(html), remarkhtml: html};
+        }
+        return {score, remark: remarkInput ? remarkInput.value : null};
+    }
+
+    /**
+     * Tell other plugins that a criterion changed, whoever changed it: local_unifiedgrader:criterionchanged, detail
+     * {criterionid}, on the grader's container, once for all the changes made together.
+     *
+     * @param {HTMLElement|null} row The criterion row.
+     */
+    _criterionChanged(row) {
+        const id = row ? Number(row.dataset.criterionrow) : 0;
+        if (!id) {
+            return;
+        }
+        this._fillBarNote = null;
+        this._changedCriteria = this._changedCriteria || new Set();
+        if (this._changedCriteria.has(id)) {
+            return;
+        }
+        this._changedCriteria.add(id);
+        queueMicrotask(() => {
+            this._changedCriteria.delete(id);
+            this.element.closest('.local-unifiedgrader-container')?.dispatchEvent(
+                new CustomEvent('local_unifiedgrader:criterionchanged', {detail: {criterionid: id}}),
+            );
+            this._refreshFillBar();
+        });
+    }
+
+    /**
+     * Add the bar shown under a panel that fills the marking side (see ext_panels): the grade, whether it is saved,
+     * and Save. It is the grader's: Save goes through the usual save, with the usual checks.
+     */
+    async _setupFillBar() {
+        const wrapper = this.element.closest('[data-region="marking-panel-wrapper"]');
+        if (!wrapper || wrapper.querySelector('[data-region="ug-fillbar"]')) {
+            return;
+        }
+        const keys = ['fillbar_grade', 'fillbar_unsaved', 'fillbar_saved', 'fillbar_invalid', 'saving'];
+        let html;
+        let strings;
+        try {
+            [{html}, strings] = await Promise.all([
+                Templates.renderForPromise('local_unifiedgrader/fill_bar', {}),
+                getStrings(keys.map((key) => ({key, component: 'local_unifiedgrader'}))),
+            ]);
+        } catch (e) {
+            return;
+        }
+        if (wrapper.querySelector('[data-region="ug-fillbar"]')) {
+            return;
+        }
+        wrapper.insertAdjacentHTML('beforeend', html);
+        this._fillBar = wrapper.querySelector('[data-region="ug-fillbar"]');
+        this._fillBarStrings = Object.fromEntries(keys.map((key, i) => [key, strings[i]]));
+        this._fillBar.querySelector('[data-action="ug-fillbar-save"]').addEventListener('click', () => {
+            // The checks the save makes, run first so that the reason can be shown here: the marking side is hidden.
+            if (!this._validateGrade() || !this._validateAllGuideScores()) {
+                this._fillBarNote = 'invalid';
+                this._refreshFillBar();
+                return;
+            }
+            this._fillBarNote = null;
+            this._handleSaveGrade();
+        });
+        DirtyTracker.onDirtyChange(() => this._refreshFillBar());
+        this._refreshFillBar();
+    }
+
+    /**
+     * Bring the fill bar up to date.
+     *
+     * @param {boolean|null} [saving] Whether a save is under way; null to read it from the state.
+     * @param {boolean} [wasSaving] Whether one was, just before.
+     */
+    _refreshFillBar(saving = null, wasSaving = false) {
+        const bar = this._fillBar;
+        const strings = this._fillBarStrings;
+        if (!bar || !strings) {
+            return;
+        }
+        const state = this.reactive.state;
+        const isSaving = saving === null ? Boolean(state.ui?.saving) : saving;
+        const dirty = DirtyTracker.isDirty('grade') || DirtyTracker.isDirty('feedback');
+        if (wasSaving && !isSaving) {
+            this._fillBarSaved = true;
+        }
+        if (dirty || !state.currentUser?.id) {
+            this._fillBarSaved = false;
+        }
+
+        const totalEl = bar.querySelector('[data-region="ug-fillbar-total"]');
+        const gradeInput = this.getElement(this.selectors.GRADE_INPUT);
+        const scaleInput = this.getElement(this.selectors.SCALE_INPUT);
+        let total = '';
+        if (state.activity?.usescale && scaleInput) {
+            const option = scaleInput.selectedOptions[0];
+            total = option && option.value !== '' ? option.textContent : '–';
+        } else if (gradeInput) {
+            const max = gradeInput.max ? ' / ' + gradeInput.max : '';
+            total = (gradeInput.value.trim() || '–') + max;
+        }
+        totalEl.replaceChildren();
+        if (total && state.currentUser?.id) {
+            const value = document.createElement('strong');
+            value.textContent = total;
+            totalEl.append(strings.fillbar_grade + ' ', value);
+        }
+
+        const stateEl = bar.querySelector('[data-region="ug-fillbar-state"]');
+        let text = '';
+        let kind = '';
+        if (isSaving) {
+            text = strings.saving;
+        } else if (this._fillBarNote === 'invalid') {
+            text = strings.fillbar_invalid;
+            kind = 'invalid';
+        } else if (dirty) {
+            text = strings.fillbar_unsaved;
+            kind = 'unsaved';
+        } else if (this._fillBarSaved) {
+            text = strings.fillbar_saved;
+            kind = 'saved';
+        }
+        stateEl.textContent = text;
+        stateEl.dataset.kind = kind;
+        bar.querySelector('[data-action="ug-fillbar-save"]').disabled = isSaving || !state.currentUser?.id;
+    }
+
+    /**
+     * Show, replace or remove the badge another plugin put on a criterion.
+     *
+     * @param {HTMLElement} row The criterion row.
+     * @param {string|null} note Plain text, or null to remove it.
+     */
+    _setCriterionNote(row, note) {
+        row.querySelector('[data-region="ug-api-note"]')?.remove();
+        row.classList.toggle('local-unifiedgrader-api-filled', Boolean(note));
+        if (!note) {
+            return;
+        }
+        const badge = document.createElement('span');
+        badge.className = 'badge local-unifiedgrader-api-note ms-1';
+        badge.dataset.region = 'ug-api-note';
+        badge.textContent = String(note);
+        const header = row.firstElementChild;
+        (header || row).appendChild(badge);
+    }
+
+    /**
+     * Remove every badge other plugins put on criteria.
+     *
+     * @param {boolean} saved Whether a save took the filled values in; if so, say so.
+     */
+    _clearCriterionNotes(saved) {
+        const rows = this.getElement(this.selectors.RUBRIC_BODY)?.querySelectorAll('.local-unifiedgrader-api-filled');
+        if (!rows || !rows.length) {
+            return;
+        }
+        const ids = Array.from(rows, (row) => Number(row.dataset.criterionrow));
+        rows.forEach((row) => this._setCriterionNote(row, null));
+        if (saved) {
+            this.element.closest('.local-unifiedgrader-container')?.dispatchEvent(
+                new CustomEvent('local_unifiedgrader:criteriasaved', {detail: {criterionids: ids}}),
+            );
+        }
+    }
+
+    /**
+     * The teacher changed a criterion: drop its badge, and say so if another plugin had filled it.
+     *
+     * @param {HTMLElement|null} row The criterion row.
+     */
+    _teacherEditedCriterion(row) {
+        if (!row || !row.classList.contains('local-unifiedgrader-api-filled')) {
+            return;
+        }
+        this._setCriterionNote(row, null);
+        this.element.closest('.local-unifiedgrader-container')?.dispatchEvent(
+            new CustomEvent('local_unifiedgrader:criterionedited', {
+                detail: {criterionid: Number(row.dataset.criterionrow)},
+            }),
+        );
     }
 
     /**

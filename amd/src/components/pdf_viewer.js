@@ -39,6 +39,7 @@ import {flattenAnnotatedPdf} from 'local_unifiedgrader/annotation/pdf_flatten';
 import PdflibLoader from 'local_unifiedgrader/lib/pdflib_loader';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
+import {findRange, markInTextLayer, clearMarks} from 'local_unifiedgrader/lib/text_locate';
 
 /** @type {number[]} Available zoom levels as multipliers. */
 const ZOOM_LEVELS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
@@ -57,6 +58,9 @@ const CONVERSION_RETRY_DELAY_MS = 2000;
 
 /** @type {string} IntersectionObserver root margin for pre-loading pages near the viewport. */
 const OBSERVER_ROOT_MARGIN = '300px 0px';
+
+/** @type {string} Class of a page marked when its words could not be found. */
+const PAGE_MARK_CLASS = 'local-unifiedgrader-api-page';
 
 export default class PdfViewer extends BaseComponent {
 
@@ -603,6 +607,8 @@ export default class PdfViewer extends BaseComponent {
             return;
         }
 
+        this._readyUrl = null;
+
         // Abort any in-flight fetch from a previous call.
         if (this._fetchAbortController) {
             this._fetchAbortController.abort();
@@ -684,6 +690,8 @@ export default class PdfViewer extends BaseComponent {
 
             this._updatePageControls();
             this._updateZoomDisplay(this._currentScale);
+            // Page slots exist: grader_api.showInPreview() can work on this file now.
+            this._readyUrl = url;
 
         } catch (err) {
             if (err.name === 'AbortError') {
@@ -2739,6 +2747,111 @@ export default class PdfViewer extends BaseComponent {
     // ──────────────────────────────────────────────
     //  Cleanup
     // ──────────────────────────────────────────────
+
+    // --- Public API (through grader_api.showInPreview) ---------------------------
+
+    /**
+     * Wait until the file at a URL has its page slots, or give up.
+     *
+     * @param {string|null} url The file's URL; null for whatever is loaded.
+     * @param {number} timeout Milliseconds.
+     * @return {Promise<boolean>}
+     */
+    async _waitUntilReady(url, timeout = 30000) {
+        const ready = () => this._pdfDoc && this._readyUrl && (url === null || this._readyUrl === url);
+        const until = Date.now() + timeout;
+        while (!ready() && Date.now() < until) {
+            await new Promise((resolve) => setTimeout(resolve, 150));
+        }
+        return Boolean(ready());
+    }
+
+    /**
+     * Wait until a rendered page has its text layer, or give up.
+     *
+     * @param {object} slot Page slot.
+     * @return {Promise<boolean>}
+     */
+    async _waitForTextLayer(slot) {
+        const until = Date.now() + 8000;
+        while (!slot.textLayerDiv.querySelector('span') && Date.now() < until) {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        return Boolean(slot.textLayerDiv.querySelector('span'));
+    }
+
+    /**
+     * Go to a passage, or failing that to a page, and mark it.
+     *
+     * The stated page is searched first, then the others, so a page number that is a
+     * little out still finds the words.
+     *
+     * @param {object} target What to show.
+     * @param {string|null} target.url The file expected in this viewer; null for any.
+     * @param {number} [target.page] Page, from 1; 0 when not known.
+     * @param {string} [target.text] Words to find.
+     * @param {number} [target.occurrence] Which occurrence on the stated page, from 1.
+     * @return {Promise<{found: (string|boolean), page: number, element: (HTMLElement|null), partial: boolean}>}
+     */
+    async apiShowText({url = null, page = 0, text = '', occurrence = 1}) {
+        const none = {found: false, page: 0, element: null, partial: false};
+        if (!await this._waitUntilReady(url)) {
+            return none;
+        }
+        this.apiClearMark();
+        const valid = (n) => Number.isInteger(n) && n >= 1 && n <= this._totalPages;
+        page = Number(page) || 0;
+
+        let target = 0;
+        if (text) {
+            const order = [];
+            if (valid(page)) {
+                order.push(page);
+            }
+            for (let n = 1; n <= this._totalPages; n++) {
+                if (n !== page) {
+                    order.push(n);
+                }
+            }
+            for (const n of order) {
+                const {fullText} = await this._getPageText(n);
+                if (findRange(fullText, text, n === page ? occurrence : 1)) {
+                    target = n;
+                    break;
+                }
+            }
+        }
+        if (!target && !valid(page)) {
+            return none;
+        }
+
+        const pageNum = target || page;
+        const slot = this._pageSlots.get(pageNum);
+        if (!slot) {
+            return none;
+        }
+        slot.wrapper.scrollIntoView({behavior: 'auto', block: 'start'});
+        await this._renderPageIfNeeded(pageNum);
+
+        if (target && await this._waitForTextLayer(slot)) {
+            const marked = markInTextLayer(slot.textLayerDiv, text, pageNum === page ? occurrence : 1);
+            if (marked) {
+                marked.first.scrollIntoView({behavior: 'smooth', block: 'center'});
+                return {found: 'text', page: pageNum, element: slot.wrapper, partial: marked.partial};
+            }
+        }
+        slot.wrapper.classList.add(PAGE_MARK_CLASS);
+        return {found: 'page', page: pageNum, element: slot.wrapper, partial: false};
+    }
+
+    /**
+     * Remove what apiShowText() marked.
+     */
+    apiClearMark() {
+        const root = this.element;
+        clearMarks(root);
+        root.querySelectorAll('.' + PAGE_MARK_CLASS).forEach((el) => el.classList.remove(PAGE_MARK_CLASS));
+    }
 
     /**
      * Clean up resources when component is destroyed.

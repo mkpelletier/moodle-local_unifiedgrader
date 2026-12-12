@@ -2871,3 +2871,121 @@ span.local-unifiedgrader-mark-highlight {
     border-color: var(--bs-primary, #0f6cbf);
     box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.1);
 }
+
+/* Grader API (version 3): a panel beside the marking side or in its place. */
+.local-unifiedgrader-extpanel-dock {
+    display: none;
+}
+
+.local-unifiedgrader-container.layout-grade-only [data-region="marking-panel-wrapper"].local-unifiedgrader-dock-side {
+    /* Bootstrap's d-flex on the wrapper is !important too. */
+    /* stylelint-disable-next-line declaration-no-important */
+    display: grid !important;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+    grid-template-rows: auto minmax(0, 1fr);
+}
+
+.local-unifiedgrader-dock-side > [data-region="file-selector"],
+.local-unifiedgrader-dock-side > [data-region="marking-panel"] {
+    grid-column: 2;
+}
+
+.local-unifiedgrader-dock-side > .local-unifiedgrader-extpanel-dock {
+    display: block;
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    overflow: auto;
+    padding: 1rem;
+    border-right: var(--bs-border-width) solid var(--bs-border-color);
+}
+
+.local-unifiedgrader-dock-fill > [data-region="marking-panel"] {
+    /* stylelint-disable-next-line declaration-no-important */
+    display: none !important;
+}
+
+.local-unifiedgrader-dock-fill > .local-unifiedgrader-extpanel-dock {
+    display: block;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    padding: 1rem;
+}
+
+/* Grader API (version 4): the grader's own bar under a panel that fills the marking side. */
+.local-unifiedgrader-fillbar {
+    display: none;
+}
+
+.local-unifiedgrader-dock-fill > .local-unifiedgrader-fillbar {
+    align-items: center;
+    background-color: var(--bs-body-bg, #fff);
+    border-top: var(--bs-border-width) solid var(--bs-border-color);
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    order: 99;
+    padding: 0.5rem 1rem;
+}
+
+.local-unifiedgrader-fillbar-state:empty {
+    display: none;
+}
+
+.local-unifiedgrader-fillbar-state {
+    border-radius: var(--bs-border-radius-pill, 50rem);
+    font-size: 0.875em;
+    padding: 0.125rem 0.5rem;
+}
+
+.local-unifiedgrader-fillbar-state[data-kind="unsaved"] {
+    background-color: var(--bs-warning-bg-subtle, #fff3cd);
+    color: var(--bs-warning-text-emphasis, #664d03);
+}
+
+.local-unifiedgrader-fillbar-state[data-kind="saved"] {
+    background-color: var(--bs-success-bg-subtle, #d1e7dd);
+    color: var(--bs-success-text-emphasis, #0a3622);
+}
+
+.local-unifiedgrader-fillbar-state[data-kind="invalid"] {
+    background-color: var(--bs-danger-bg-subtle, #f8d7da);
+    color: var(--bs-danger-text-emphasis, #58151c);
+}
+
+.local-unifiedgrader-fillbar .btn {
+    margin-inline-start: auto;
+}
+
+/* Grader API: a passage shown with showInPreview(). */
+.local-unifiedgrader-api-mark {
+    padding: 0;
+    color: inherit;
+    background-color: rgba(255, 193, 7, 0.45);
+    border-radius: 2px;
+    box-shadow: 0 0 0 2px rgba(255, 153, 0, 0.75);
+}
+
+.local-unifiedgrader-api-page {
+    outline: 3px solid var(--bs-warning, #ffc107);
+    outline-offset: 2px;
+}
+
+.local-unifiedgrader-container .pdf-page-slot:focus-visible,
+.local-unifiedgrader-container .local-unifiedgrader-api-mark:focus-visible {
+    outline: 3px solid var(--bs-primary, #0f6cbf);
+    outline-offset: 2px;
+}
+
+/* Grader API: a criterion another plugin filled with fillCriterion(). */
+.local-unifiedgrader-api-filled {
+    box-shadow: inset 3px 0 0 var(--bs-info, #0dcaf0);
+}
+
+.local-unifiedgrader-api-note {
+    font-weight: normal;
+    color: var(--bs-info-text-emphasis, #055160);
+    background-color: var(--bs-info-bg-subtle, #cff4fc);
+    border: var(--bs-border-width) solid var(--bs-info-border-subtle, #9eeaf9);
+}

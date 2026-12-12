@@ -87,23 +87,54 @@ public static function grader_panels(\local_unifiedgrader\hook\grader_panels $ho
 }
 ```
 
-`add_panel($id, $title, $amdmodule, $args)`: the id is unique, lower case letters, digits and underscores; the title is plain text; the module is an AMD module name. The hook also offers `get_context()`, `get_cm()`, `get_activitytype()` (assign, forum, quiz, bbb) and `get_viewerid()`. A callback that throws is ignored and the grader still loads.
+`add_panel($id, $title, $amdmodule, $args, $placement)`: the id is unique, lower case letters, digits and underscores; the title is plain text; the module is an AMD module name. The hook also offers `get_context()`, `get_cm()`, `get_activitytype()` (assign, forum, quiz, bbb) and `get_viewerid()`. A callback that throws is ignored and the grader still loads. `$placement` is `grader_panels::PLACEMENT_END` (the default, after everything else) or `grader_panels::PLACEMENT_BEFORE_NOTES` (just above the teacher notes).
 
 The AMD module exports two functions:
 
 ```js
 export const init = (container, {cmid, args}) => { /* once; build the markup inside container */ };
-export const setStudent = (container, {cmid, userid, attemptid, activitytype}) => { /* on every student change */ };
+export const setStudent = (container, {cmid, userid, attemptid, attemptnumber, activitytype}) => { /* on every student or attempt change */ };
 ```
 
-`container` is the card body; escape anything you put in it. `attemptid` is the quiz attempt id for quizzes and 0 otherwise. A module that fails to load or throws shows "This panel could not load." in its own card.
+`container` is the card body; escape anything you put in it. `attemptid` is the quiz attempt id for quizzes and 0 otherwise. `attemptnumber` (version 3) is the submission's attempt number, from 0; `setStudent` is called again when the teacher picks another attempt of an assignment. A module that fails to load or throws shows "This panel could not load." in its own card.
 
 To work with the feedback editor, import `local_unifiedgrader/grader_api`:
 
 - `canInsertFeedback()` returns true when the editor is available and editable for the current student.
 - `insertFeedback(text, {mode: 'append' | 'replace'})` returns a promise that resolves to true when the plain text was put in the editor (escaped, blank lines become paragraphs). It marks the feedback as unsaved like typing does, and never saves. `replace` asks the teacher first when the editor already holds text.
 - `insertFeedback()` also takes `heading` (plain text; the text goes under that heading, which is added once) and `expect` (`{cmid, userid, attemptid}`; nothing is inserted when another student is on screen). `API_VERSION` is 2 or more when they are supported.
-- `getCurrentStudent()` returns `{cmid, userid, attemptid}`.
+- `getCurrentStudent()` returns `{cmid, userid, attemptid}`, and from version 3 `attemptnumber`, which `expect` can also check.
+
+Version 3 of the browser API (`API_VERSION >= 3`) adds the following. Like the rest of the API, nothing here saves. The grader's own saving rules apply: it saves when focus leaves the marking guide and before moving to another student. The exception is a criterion filled with a `note` that the teacher has not changed: before moving to another student or attempt, the grader asks first.
+
+- **Layout.** `getLayout()` returns `'both'`, `'preview'` or `'grade'`. `setLayout(layout)` switches it, as the layout buttons do. `onLayoutChange(callback)` calls `callback(layout, previous)` and returns a function that stops it. The grader's container also fires `local_unifiedgrader:layoutchanged`.
+- **Panel modes.** `setPanelMode(panelid, 'normal' | 'side' | 'fill')`:
+  - `side` shows the panel in a column left of the marking side while the grading-only layout is on, and leaves it in its place in other layouts;
+  - `fill` gives the panel the whole marking side in any layout that shows it;
+  - one panel at a time can do either.
+
+  `setPanelMode()` returns `{mode, effective}`, and so does `getPanelMode(panelid)`. The panel's section fires `local_unifiedgrader:panelmodechanged` when it moves.
+- **Show in preview.** `showInPreview({fileid | filename, page, text, occurrence}, {expect, reveal, focus})` opens the file and marks the words, looking first on the page given. Without a file it uses the online text. Case, spacing, curly quotes and dash styles are ignored; when a long quote is not found whole, its opening words are tried.
+  - It resolves to `{found: 'text' | 'page' | false, page, partial}`.
+  - When only the page is found, the page is outlined.
+  - It switches out of the grading-only layout unless `reveal` is false.
+  - It moves focus to the place unless `focus` is false.
+
+  `clearPreviewMark()` removes the mark.
+- **Criteria.** `getCriteria()` returns `{method, criteria: [{id, name, maxscore, ranged, levels}]}` for the rubric, the marking guide or a quiz's manually marked questions, or null. `fillCriterion(criterionid, values, {expect, note})` fills one criterion as typing or clicking would, unsaved:
+  - for a guide or a quiz question, `values` is `{score, remark}`, with `remark` in plain text. A quiz comment in a rich text editor gets it as escaped paragraphs; the previous values then carry `remarkhtml`, the editor's HTML, which goes back in unchanged;
+  - for a rubric, it is `{levelid, score}`. Filling never triggers the save that a rubric click makes.
+
+  `note` shows a badge on the criterion until the teacher changes it; the change fires `local_unifiedgrader:criterionedited`. `fillCriterion()` resolves to the previous values, which undo the fill, or to null.
+
+  While a badge shows, `hasUnreviewedSuggestions()` is true, and moving to another student or attempt asks the teacher first. A save removes the badges and fires `local_unifiedgrader:criteriasaved`, detail `{criterionids}`.
+
+Version 4 (`API_VERSION >= 4`) lets a panel show the marking fields itself. It still saves nothing:
+
+- `getCriterionValues(criterionid)` returns one criterion as it stands, saved or not: `{levelid, score}` for a rubric, `{score, remark}` for a guide or quiz question (plus `remarkhtml` when the comment is a rich text editor), or null.
+- Whenever a criterion changes, whoever changed it, the grader's container gets `local_unifiedgrader:criterionchanged`, detail `{criterionid}`.
+- `fillCriterion(criterionid, values, {expect, edited: true})` is for what the teacher typed or chose in the panel: no badge is shown, and a badge already there goes, as if they had changed the grader's own field.
+- Under a panel in `fill` mode, the grader shows its own bar: the grade as it stands, whether it is saved, and its Save button, which saves with the usual checks.
 
 ## For developers: reading the comment library
 

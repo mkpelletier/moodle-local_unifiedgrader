@@ -32,6 +32,7 @@ import StudentNavigator from 'local_unifiedgrader/components/student_navigator';
 import SubmissionComments from 'local_unifiedgrader/components/submission_comments';
 import PostGradesToggle from 'local_unifiedgrader/components/post_grades_toggle';
 import * as ExtPanels from 'local_unifiedgrader/ext_panels';
+import {registerComponent} from 'local_unifiedgrader/grader_api';
 import Ajax from 'core/ajax';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
@@ -278,14 +279,15 @@ export const init = (containerId) => {
             element: previewEl,
             reactive: reactiveInstance,
         });
+        registerComponent('preview', previewPanel);
     }
 
     const markingEl = container.querySelector('[data-region="marking-panel"]');
     if (markingEl) {
-        new MarkingPanel({
+        registerComponent('marking', new MarkingPanel({
             element: markingEl,
             reactive: reactiveInstance,
-        });
+        }));
     }
 
     // Grader translation toggle (assign + local_nida). Degrades silently when
@@ -352,6 +354,42 @@ export const init = (containerId) => {
     // Layout toggle handler.
     const layoutToggle = container.querySelector('[data-region="layout-toggle"]');
     if (layoutToggle) {
+        /**
+         * Show one of the three layouts and tell anyone listening.
+         *
+         * @param {string} layout 'both', 'preview' or 'grade'.
+         */
+        const setLayout = (layout) => {
+            const btn = layoutToggle.querySelector('[data-action="layout-' + layout + '"]');
+            if (!btn || layout === 'multiview') {
+                return;
+            }
+            const before = getLayout(container);
+
+            // Remove existing layout classes.
+            container.classList.remove('layout-preview-only', 'layout-grade-only');
+
+            // Apply the selected layout.
+            if (layout === 'preview') {
+                container.classList.add('layout-preview-only');
+            } else if (layout === 'grade') {
+                container.classList.add('layout-grade-only');
+            }
+
+            // Update active button state. The dual-file toggle is excluded: it is
+            // an independent on/off, so picking a layout must not switch it off.
+            layoutToggle.querySelectorAll('.btn:not([data-action="layout-multiview"])')
+                .forEach((b) => b.classList.remove('active'));
+            btn.classList.add('active');
+
+            if (before !== layout) {
+                container.dispatchEvent(new CustomEvent('local_unifiedgrader:layoutchanged', {
+                    detail: {layout, previous: before},
+                }));
+            }
+        };
+        registerComponent('layout', {get: () => getLayout(container), set: setLayout});
+
         layoutToggle.addEventListener('click', (e) => {
             const btn = e.target.closest('[data-action]');
             if (!btn) {
@@ -369,24 +407,22 @@ export const init = (containerId) => {
                 previewPanel?.setMultiview(on);
                 return;
             }
-
-            // Remove existing layout classes.
-            container.classList.remove('layout-preview-only', 'layout-grade-only');
-
-            // Apply the selected layout.
-            if (action === 'layout-preview') {
-                container.classList.add('layout-preview-only');
-            } else if (action === 'layout-grade') {
-                container.classList.add('layout-grade-only');
-            }
-
-            // Update active button state. The dual-file toggle is excluded: it is
-            // an independent on/off, so picking a layout must not switch it off.
-            layoutToggle.querySelectorAll('.btn:not([data-action="layout-multiview"])')
-                .forEach((b) => b.classList.remove('active'));
-            btn.classList.add('active');
+            setLayout(action.replace('layout-', ''));
         });
     }
+};
+
+/**
+ * The layout on screen.
+ *
+ * @param {HTMLElement} container Main grading container.
+ * @return {string} 'both', 'preview' or 'grade'.
+ */
+const getLayout = (container) => {
+    if (container.classList.contains('layout-preview-only')) {
+        return 'preview';
+    }
+    return container.classList.contains('layout-grade-only') ? 'grade' : 'both';
 };
 
 /**

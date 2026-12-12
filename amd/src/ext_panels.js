@@ -18,7 +18,8 @@
  *
  * Loads each panel's AMD module, calls init(container, {cmid, args}) once, then
  * setStudent(container, ctx) when the first student has loaded and whenever the
- * student, or the quiz attempt, changes. ctx is {cmid, userid, attemptid, activitytype}.
+ * student, the quiz attempt or the assignment attempt changes. ctx is {cmid, userid,
+ * attemptid, attemptnumber, activitytype}; attemptnumber is the submission's attempt, from 0.
  * A panel that fails to load or throws shows a short message in its own card only.
  *
  * @module     local_unifiedgrader/ext_panels
@@ -27,7 +28,113 @@
  */
 
 import {get_string as getString} from 'core/str';
-import {registerGrader, getCurrentStudent} from 'local_unifiedgrader/grader_api';
+import {registerGrader, registerComponent, getCurrentStudent, getLayout} from 'local_unifiedgrader/grader_api';
+
+/** @type {string[]} Modes a panel can ask for. */
+const MODES = ['normal', 'side', 'fill'];
+
+/**
+ * Let panels sit beside the marking side (grading-only layout) or fill it.
+ *
+ * A panel in 'side' mode moves to a column left of the marking side when the
+ * grading-only layout is on, and stays in its place otherwise. A panel in 'fill'
+ * mode takes the marking side's place in any layout that shows it. One panel at a
+ * time can do either; asking for it puts any other panel back to 'normal'. The
+ * section gets a local_unifiedgrader:panelmodechanged event, detail {mode, effective},
+ * whenever where it is shown changes.
+ *
+ * @param {HTMLElement} container The grader's main container.
+ */
+const setupModes = (container) => {
+    const wrapper = container.querySelector('[data-region="marking-panel-wrapper"]');
+    const sections = Array.from(container.querySelectorAll('[data-region="ug-extpanel"]'));
+    if (!wrapper || !sections.length) {
+        registerComponent('panels', null);
+        return;
+    }
+    const dock = document.createElement('div');
+    dock.className = 'local-unifiedgrader-extpanel-dock';
+    dock.dataset.region = 'ug-extpanel-dock';
+    wrapper.appendChild(dock);
+
+    const panels = new Map();
+    sections.forEach((section) => {
+        const home = document.createElement('span');
+        home.hidden = true;
+        section.before(home);
+        panels.set(section.dataset.panelid, {section, home, mode: 'normal', effective: 'normal'});
+    });
+
+    /**
+     * Where a panel should be shown in the current layout.
+     *
+     * @param {object} panel Panel record.
+     * @return {string} 'normal', 'side' or 'fill'.
+     */
+    const effectiveFor = (panel) => {
+        const layout = getLayout();
+        if (panel.mode === 'fill' && layout !== 'preview') {
+            return 'fill';
+        }
+        if (panel.mode === 'side' && layout === 'grade') {
+            return 'side';
+        }
+        return 'normal';
+    };
+
+    const apply = () => {
+        let docked = 'normal';
+        panels.forEach((panel) => {
+            const effective = effectiveFor(panel);
+            const focused = panel.section.contains(document.activeElement) ? document.activeElement : null;
+            if (effective !== 'normal' && panel.section.parentElement !== dock) {
+                dock.appendChild(panel.section);
+            } else if (effective === 'normal' && panel.section.parentElement === dock) {
+                panel.home.after(panel.section);
+            }
+            if (focused && !panel.section.contains(document.activeElement)) {
+                focused.focus({preventScroll: true});
+            }
+            if (effective !== 'normal') {
+                docked = effective;
+                // A docked panel is always open.
+                panel.section.querySelector('.collapse')?.classList.add('show');
+            }
+            if (effective !== panel.effective) {
+                panel.effective = effective;
+                panel.section.dispatchEvent(new CustomEvent('local_unifiedgrader:panelmodechanged', {
+                    bubbles: true,
+                    detail: {mode: panel.mode, effective},
+                }));
+            }
+        });
+        wrapper.classList.toggle('local-unifiedgrader-dock-side', docked === 'side');
+        wrapper.classList.toggle('local-unifiedgrader-dock-fill', docked === 'fill');
+    };
+
+    container.addEventListener('local_unifiedgrader:layoutchanged', apply);
+
+    registerComponent('panels', {
+        setMode: (id, mode) => {
+            const panel = panels.get(id);
+            if (!panel || !MODES.includes(mode)) {
+                return null;
+            }
+            if (mode !== 'normal') {
+                panels.forEach((other) => {
+                    other.mode = 'normal';
+                });
+            }
+            panel.mode = mode;
+            apply();
+            return {mode: panel.mode, effective: panel.effective};
+        },
+        getMode: (id) => {
+            const panel = panels.get(id);
+            return panel ? {mode: panel.mode, effective: panel.effective} : null;
+        },
+    });
+};
 
 /**
  * Load an AMD module by a name known only at run time.
@@ -69,6 +176,7 @@ export const init = (container, reactive) => {
     registerGrader(reactive);
 
     const bodies = Array.from(container.querySelectorAll('[data-region="ug-extpanel-body"]'));
+    setupModes(container);
     if (!bodies.length) {
         return;
     }
@@ -91,6 +199,7 @@ export const init = (container, reactive) => {
             cmid: student.cmid,
             userid: student.userid,
             attemptid: student.attemptid,
+            attemptnumber: student.attemptnumber,
             activitytype: activitytype,
         };
     };
@@ -105,7 +214,7 @@ export const init = (container, reactive) => {
         if (!ctx || !panel.module || panel.failed) {
             return;
         }
-        const key = ctx.userid + ':' + ctx.attemptid;
+        const key = ctx.userid + ':' + ctx.attemptid + ':' + ctx.attemptnumber;
         if (panel.key === key) {
             return;
         }

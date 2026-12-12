@@ -19,7 +19,9 @@
     * issimplegrading - bool - Whether using simple grading
     * uniqid - string - Unique ID for this instance
     * hasextpanels - bool - Whether other plugins added grader panels
-    * extpanels - array - Panels from the grader_panels hook (id, title, amdmodule, argsjson)
+    * extpanels - array - Panels from the grader_panels hook (id, title, amdmodule, argsjson, placement)
+    * extpanelsend - array - Those placed at the end of the marking side
+    * extpanelsbeforenotes - array - Those placed just above the teacher notes
 
     Example context (json):
     {
@@ -72,7 +74,11 @@
         "frictiontitle": "Friction feedback: off (site default)",
         "showschedulepost": true,
         "hasextpanels": true,
-        "extpanels": [{"id": "example", "title": "Example panel", "amdmodule": "local_example/panel", "argsjson": "{}"}]
+        "extpanels": [{"id": "example", "title": "Example panel", "amdmodule": "local_example/panel", "argsjson": "{}",
+            "placement": "end"}],
+        "extpanelsend": [{"id": "example", "title": "Example panel", "amdmodule": "local_example/panel", "argsjson": "{}",
+            "placement": "end"}],
+        "extpanelsbeforenotes": []
     }
 }}
 <div id="{{uniqid}}-unifiedgrader"

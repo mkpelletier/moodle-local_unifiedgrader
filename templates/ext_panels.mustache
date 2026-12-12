@@ -17,50 +17,28 @@
 {{!
     @template local_unifiedgrader/ext_panels
 
-    Panels that other plugins add to the marking side of the grader, one
-    collapsible card each. Each card body is handed to the plugin's AMD module
-    by ext_panels.js. Renders nothing when there are no panels.
+    Panels that other plugins add to the end of the marking side of the grader,
+    one collapsible card each (local_unifiedgrader/ext_panel). Panels placed
+    before the teacher notes are drawn by marking_panel instead. Renders
+    nothing when there are none.
 
     Context variables required:
     * uniqid - string - Unique ID for this grader instance
-    * hasextpanels - bool - Whether there are any panels
-    * extpanels - array - Panels, each with id, title, amdmodule and argsjson
+    * extpanelsend - array - Panels placed at the end, each as ext_panel takes it
 
     Example context (json):
     {
         "uniqid": "abc123",
-        "hasextpanels": true,
-        "extpanels": [
-            {"id": "example", "title": "Example panel", "amdmodule": "local_example/panel", "argsjson": "{}"}
+        "extpanelsend": [
+            {"id": "example", "title": "Example panel", "amdmodule": "local_example/panel", "argsjson": "{}",
+             "placement": "end"}
         ]
     }
 }}
-{{#hasextpanels}}
+{{#extpanelsend.0}}
 <div class="px-3 pb-3 local-unifiedgrader-extpanels" data-region="ug-extpanels">
-    {{#extpanels}}
-    <section class="card mb-3 local-unifiedgrader-extpanel"
-             data-region="ug-extpanel"
-             data-panelid="{{id}}"
-             aria-labelledby="{{uniqid}}-extpanel-{{id}}-title">
-        <h6 class="card-header py-2 mb-0" id="{{uniqid}}-extpanel-{{id}}-title">
-            <button type="button"
-                    class="btn btn-link p-0 w-100 d-flex justify-content-between align-items-center text-start text-decoration-none fw-bold"
-                    data-bs-toggle="collapse"
-                    data-bs-target="#{{uniqid}}-extpanel-{{id}}-body"
-                    aria-expanded="true"
-                    aria-controls="{{uniqid}}-extpanel-{{id}}-body">
-                <span>{{title}}</span>
-                <i class="fa fa-chevron-down collapse-icon" aria-hidden="true"></i>
-            </button>
-        </h6>
-        <div id="{{uniqid}}-extpanel-{{id}}-body" class="collapse show">
-            <div class="card-body local-unifiedgrader-extpanel-body"
-                 data-region="ug-extpanel-body"
-                 data-panelid="{{id}}"
-                 data-module="{{amdmodule}}"
-                 data-args="{{argsjson}}"></div>
-        </div>
-    </section>
-    {{/extpanels}}
+    {{#extpanelsend}}
+    {{> local_unifiedgrader/ext_panel }}
+    {{/extpanelsend}}
 </div>
-{{/hasextpanels}}
+{{/extpanelsend.0}}

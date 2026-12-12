@@ -27,6 +27,7 @@ import {get_strings as getStrings} from 'core/str';
 import {get_string as getString} from 'core/str';
 import Ajax from 'core/ajax';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
+import {confirmLeavingSuggestions} from 'local_unifiedgrader/grader_api';
 
 export default class extends BaseComponent {
 
@@ -1402,6 +1403,11 @@ export default class extends BaseComponent {
     async _selectStudent(userid) {
         const state = this.reactive.state;
         if (userid === state.currentUser?.id) {
+            return;
+        }
+
+        // Criteria filled from another plugin's suggestions and not yet reviewed: ask first.
+        if (!await confirmLeavingSuggestions()) {
             return;
         }
 

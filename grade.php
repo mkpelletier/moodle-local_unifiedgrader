@@ -390,13 +390,12 @@ $templatedata['langoptionsjson'] = json_encode($langoptions);
 
 // Panels other plugins add to the marking side (see hook\grader_panels). A failing
 // callback is caught inside collect(), so the grader always loads.
-$templatedata['extpanels'] = \local_unifiedgrader\ext_panels::collect(
+$templatedata += \local_unifiedgrader\ext_panels::template_data(\local_unifiedgrader\ext_panels::collect(
     $context,
     $cm,
     $adapter->get_type(),
     (int) $USER->id,
-);
-$templatedata['hasextpanels'] = !empty($templatedata['extpanels']);
+));
 
 // Output.
 $PAGE->requires->js_call_amd('local_unifiedgrader/friction_mode', 'init');
