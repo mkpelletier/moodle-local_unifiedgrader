@@ -31,9 +31,9 @@ Feature: The submission comments popout on an activity page stays inside the win
   # them it goes into the activity information region, which can leave it near
   # the left edge of the page: the case that cut the popout off. In Boost Union
   # the dates are wider, and the row once pushed the icon off the window.
-  Scenario Outline: A student opens the comments on <quiz> at <size> in <theme>
+  Scenario Outline: A student opens the comments on <quiz> at <size> in Boost
     Given the following config values are set as admin:
-      | theme | <theme> |
+      | theme | boost |
     And I change window size to "<size>"
     And I log in as "student1"
     And I am on the "<quiz>" "quiz activity" page
@@ -41,18 +41,29 @@ Feature: The submission comments popout on an activity page stays inside the win
     Then the submission comments popout should fit inside the window
 
     Examples:
-      | quiz         | size     | theme       |
-      | Dated quiz   | mobile   | boost       |
-      | Dated quiz   | 1024x768 | boost       |
-      | Dated quiz   | large    | boost       |
-      | Undated quiz | mobile   | boost       |
-      | Undated quiz | 1024x768 | boost       |
-      | Undated quiz | large    | boost       |
+      | quiz         | size     |
+      | Dated quiz   | mobile   |
+      | Dated quiz   | 1024x768 |
+      | Dated quiz   | large    |
+      | Undated quiz | mobile   |
+      | Undated quiz | 1024x768 |
+      | Undated quiz | large    |
 
-    @theme_boost_union
+  # Skipped where Boost Union is not installed, as on the CI runners.
+  @theme_boost_union
+  Scenario Outline: A student opens the comments on <quiz> at <size> in Boost Union
+    Given the "theme_boost_union" plugin is installed
+    And the following config values are set as admin:
+      | theme | boost_union |
+    And I change window size to "<size>"
+    And I log in as "student1"
+    And I am on the "<quiz>" "quiz activity" page
+    When I open the submission comments on the activity page
+    Then the submission comments popout should fit inside the window
+
     Examples:
-      | quiz         | size     | theme       |
-      | Dated quiz   | mobile   | boost_union |
-      | Dated quiz   | 1024x768 | boost_union |
-      | Undated quiz | mobile   | boost_union |
-      | Undated quiz | 1024x768 | boost_union |
+      | quiz         | size     |
+      | Dated quiz   | mobile   |
+      | Dated quiz   | 1024x768 |
+      | Undated quiz | mobile   |
+      | Undated quiz | 1024x768 |
