@@ -134,6 +134,8 @@ Version 4 (`API_VERSION >= 4`) lets a panel show the marking fields itself. It s
 - `getCriterionValues(criterionid)` returns one criterion as it stands, saved or not: `{levelid, score}` for a rubric, `{score, remark}` for a guide or quiz question (plus `remarkhtml` when the comment is a rich text editor), or null.
 - Whenever a criterion changes, whoever changed it, the grader's container gets `local_unifiedgrader:criterionchanged`, detail `{criterionid}`.
 - `fillCriterion(criterionid, values, {expect, edited: true})` is for what the teacher typed or chose in the panel: no badge is shown, and a badge already there goes, as if they had changed the grader's own field.
+- `getFeedback()` returns `{html}`, the overall feedback as it stands, or null; `setFeedback(html, {expect})` replaces it as the teacher typing would, unsaved. Whenever it changes, the grader's container gets `local_unifiedgrader:feedbackchanged`.
+- `createRichTextEditor(textarea)` makes a panel's textarea a rich text editor set up as the grader's are, without files, or resolves to null when the site's editor is not TinyMCE. Remove it (`editor.remove()`) before taking the textarea out of the page.
 - Under a panel in `fill` mode, the grader shows its own bar: the grade as it stands, whether it is saved, and its Save button, which saves with the usual checks.
 
 ## For developers: reading the comment library

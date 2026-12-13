@@ -326,6 +326,40 @@ class integration_test extends \advanced_testcase {
     }
 
     /**
+     * A forum's marking guide remark keeps its formatting: the grader gives it a rich text editor, and the feedback
+     * page shows it as HTML.
+     */
+    public function test_forum_guide_remark_keeps_html(): void {
+        global $CFG;
+        require_once($CFG->dirroot . '/grade/grading/form/guide/tests/generator/guide.php');
+        require_once($CFG->dirroot . '/grade/grading/form/guide/tests/generator/criterion.php');
+
+        $scenario = $this->gen->create_grading_scenario('forum', [
+            'studentcount' => 1,
+            'enable' => true,
+            'modparams' => ['grade_forum' => 20],
+        ]);
+        $this->setAdminUser();
+        $controller = $this->getDataGenerator()->get_plugin_generator('core_grading')
+            ->create_instance($scenario->cm->context, 'mod_forum', 'forum', 'guide');
+        $guide = new \tests\gradingform_guide\generator\guide('Discussion guide', 'One overall mark');
+        $guide->add_criteria(new \tests\gradingform_guide\generator\criterion('Overall', 'Contribution', 'Markers', 20));
+        $controller->update_definition($guide->get_definition());
+        $criterionid = (int) array_key_first($controller->get_definition()->guide_criteria);
+
+        $student = $scenario->students[0];
+        $this->gen->create_forum_post($scenario->activity, $student->id, ['message' => '<p>A post.</p>']);
+        $this->setUser($scenario->teacher);
+        $adapter = adapter_factory::create($scenario->cm->id);
+        $remark = '<p><strong>Well argued.</strong></p><ul><li>Cite verse 14.</li></ul>';
+        $this->assertTrue($adapter->save_grade($student->id, 15, '', FORMAT_HTML,
+            ['criteria' => [$criterionid => ['score' => 15, 'remark' => $remark]]]));
+
+        $fill = json_decode($adapter->get_grade_data($student->id)['rubricdata'], true);
+        $this->assertSame($remark, $fill['criteria'][$criterionid]['remark']);
+    }
+
+    /**
      * Test forum with grading disabled (grade type "None") — feedback only.
      */
     public function test_forum_ungraded_feedback_only(): void {

@@ -321,6 +321,20 @@ if ($cm->modname === 'quiz' && $editor instanceof \editor_tiny\editor) {
     );
 }
 
+// TinyMCE configuration for the rich text fields of panels other plugins add (grader API version 4), with no files:
+// what those fields hold is copied into the grader's own editors. Empty without TinyMCE.
+$templatedata['paneleditor'] = '';
+if ($editor instanceof \editor_tiny\editor) {
+    require_once($CFG->dirroot . '/repository/lib.php');
+    $templatedata['paneleditor'] = json_encode(
+        (new \local_unifiedgrader\tiny_editor_config())->get_config(
+            $context,
+            ['context' => $context, 'maxfiles' => 0, 'autosave' => false],
+            [],
+        ),
+    );
+}
+
 // Feedback files filemanager setup (assignfeedback_file).
 $feedbackfileshtml = '';
 $feedbackfilesdraftid = 0;

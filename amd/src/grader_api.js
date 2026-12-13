@@ -29,6 +29,10 @@
  *  - showInPreview(target, options), clearPreviewMark(): go to a passage of the submission.
  *  - getCriteria(), fillCriterion(criterionid, values, options): the rubric or marking guide, filled unsaved.
  *  - getCriterionValues(criterionid): one criterion as it stands, saved or not (version 4).
+ *  - getFeedback(), setFeedback(html, {expect}): the overall feedback, read and written as the teacher's
+ *    own edit, unsaved (version 4).
+ *  - createRichTextEditor(textarea): a rich text editor, set up as the grader's are, for a panel's own
+ *    field (version 4).
  *  - hasUnreviewedSuggestions(): whether a criterion filled with a note is still unchanged and unsaved.
  *    Before moving to another student or attempt, the grader asks the teacher while one is.
  *
@@ -44,7 +48,7 @@
 
 import Notification from 'core/notification';
 import {get_string as getString} from 'core/str';
-import {getInstanceForElementId} from 'editor_tiny/editor';
+import {getInstanceForElementId, setupForTarget} from 'editor_tiny/editor';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
 
@@ -319,7 +323,7 @@ export const insertFeedback = async(text, options = {mode: 'append'}) => {
         if (typeof editor.dispatch === 'function') {
             editor.dispatch('change');
         } else if (typeof editor.fire === 'function') {
-            editor.fire('change');
+            editor.dispatch('change');
         }
     } else {
         textarea.value = newContent;
@@ -501,6 +505,51 @@ export const fillCriterion = async(criterionid, values, options = {}) => {
  *     a rich text editor; null when there is no such criterion on screen.
  */
 export const getCriterionValues = (criterionid) => components.marking?.apiGetCriterionValues(criterionid) ?? null;
+
+/**
+ * The overall feedback as it stands, saved or not (version 4).
+ *
+ * Whenever it changes, whoever changed it, the grader's container gets a local_unifiedgrader:feedbackchanged event.
+ *
+ * @return {{html: string}|null} Null when there is no feedback editor for this activity.
+ */
+export const getFeedback = () => components.marking?.apiGetFeedback() ?? null;
+
+/**
+ * Put HTML in the overall feedback in place of what it holds, as the teacher typing would: the teacher's own edit,
+ * unsaved (version 4). For what the teacher writes in a panel's own field; insertFeedback() is for adding text.
+ *
+ * @param {string} html The feedback, as a rich text editor gives it.
+ * @param {object} [options] Options.
+ * @param {object} [options.expect] The student it is for; nothing is put in when another is on screen.
+ * @return {boolean} Whether it was put in.
+ */
+export const setFeedback = (html, options = {}) => {
+    if (!components.marking || !isExpected(options?.expect) || !getCurrentStudent().userid || !canInsertFeedback()) {
+        return false;
+    }
+    return components.marking.apiSetFeedback(String(html ?? ''));
+};
+
+/**
+ * Make a textarea in a panel a rich text editor, set up as the grader's own are but with no files: what it holds is
+ * meant to be copied into the grader's editors (version 4). The panel removes the editor (editor.remove()) before it
+ * takes the textarea out of the page.
+ *
+ * @param {HTMLTextAreaElement} textarea The textarea, in the page, with an id.
+ * @return {Promise<object|null>} The editor, or null when the site's editor is not TinyMCE: the textarea stays plain.
+ */
+export const createRichTextEditor = async(textarea) => {
+    const container = document.querySelector('.local-unifiedgrader-container');
+    if (!textarea?.id || !textarea.isConnected || !container?.dataset.paneleditor) {
+        return null;
+    }
+    try {
+        return await setupForTarget(textarea, JSON.parse(container.dataset.paneleditor));
+    } catch (e) {
+        return null;
+    }
+};
 
 /** @type {string} Selector of a criterion filled by fillCriterion() that the teacher has not changed or saved. */
 const SUGGESTED_ROW = '.local-unifiedgrader-container .local-unifiedgrader-api-filled';

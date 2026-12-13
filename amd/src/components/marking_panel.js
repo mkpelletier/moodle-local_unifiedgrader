@@ -33,7 +33,7 @@ import CommentLibraryPopout from 'local_unifiedgrader/components/comment_library
 import PenaltyPopout from 'local_unifiedgrader/components/penalty_popout';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
-import {confirmLeavingSuggestions, htmlToText, textToHtml} from 'local_unifiedgrader/grader_api';
+import {confirmLeavingSuggestions, createRichTextEditor, htmlToText, textToHtml} from 'local_unifiedgrader/grader_api';
 
 export default class extends BaseComponent {
 
@@ -480,6 +480,7 @@ export default class extends BaseComponent {
                         DirtyTracker.markDirty('feedback');
                         this._cacheFeedbackValue(editor.getContent());
                     }
+                    this._feedbackChanged();
                 });
             } else {
                 setTimeout(tryRegister, 500);
@@ -594,6 +595,7 @@ export default class extends BaseComponent {
         } else {
             textarea.value = html || '';
         }
+        this._feedbackChanged();
     }
 
     /**
@@ -1194,6 +1196,7 @@ export default class extends BaseComponent {
             display.classList.add('d-none');
             editorWrapper.classList.remove('d-none');
         }
+        this._feedbackChanged();
     }
 
     /**
@@ -2909,6 +2912,11 @@ export default class extends BaseComponent {
         this._guideCommentDrafts = {};
         // Comment editors to set up once their rows are in the page.
         const pendingEditors = [];
+        // A forum's remarks reach students only on this plugin's feedback page, which shows them as HTML, so they
+        // get a rich text editor (without files) when the site's editor is TinyMCE. An assignment's stay plain:
+        // Moodle's own assignment page shows marking guide remarks as plain text.
+        const richRemarks = definition.method === 'guide' && this.reactive.state.activity?.type === 'forum'
+            && Boolean(this.element.closest('.local-unifiedgrader-container')?.dataset.paneleditor);
 
         definition.criteria.forEach((criterion) => {
             const row = document.createElement('div');
@@ -3043,6 +3051,13 @@ export default class extends BaseComponent {
                 remarkInput.value = commentDraft.html;
                 this._guideCommentDrafts[criterion.id] = commentDraft.draftitemid;
             }
+            const richRemark = !commentDraft && richRemarks;
+            if (richRemark) {
+                remarkInput.id = 'local-unifiedgrader-remark-' + criterion.id + '-' + Math.random().toString(36).slice(2, 10);
+                // A remark saved before it had an editor is plain text: keep its paragraphs.
+                const saved = remarkInput.value;
+                remarkInput.value = /<[a-z][^>]*>/i.test(saved) ? saved : textToHtml(saved);
+            }
 
             this._guideRemarks[criterion.id] = remarkInput.value;
 
@@ -3070,7 +3085,7 @@ export default class extends BaseComponent {
             });
 
             controls.appendChild(scoreInput);
-            if (commentDraft) {
+            if (commentDraft || richRemark) {
                 // The editor replaces the textarea with its own container, which
                 // must be free to shrink in the flex row, or it overflows the panel.
                 const editorWrapper = document.createElement('div');
@@ -3090,8 +3105,8 @@ export default class extends BaseComponent {
             // anomalies introduced by older grading paths that didn't cap.
             this._validateGuideScore(criterion, scoreInput, scoreError);
 
-            if (commentDraft) {
-                pendingEditors.push({textarea: remarkInput, id: criterion.id, draftitemid: commentDraft.draftitemid});
+            if (commentDraft || richRemark) {
+                pendingEditors.push({textarea: remarkInput, id: criterion.id, draftitemid: commentDraft?.draftitemid ?? 0});
             } else {
                 // Attach autocomplete from comment library to the remark textarea.
                 this._attachAutocomplete(remarkInput);
@@ -3101,7 +3116,7 @@ export default class extends BaseComponent {
         });
 
         pendingEditors.forEach(({textarea, id, draftitemid}) => {
-            this._setupQuestionCommentEditor(textarea, id, draftitemid);
+            this._setupCommentEditor(textarea, id, draftitemid);
         });
 
         // Capture the quizmanual base total BEFORE _updateGuideTotal so its
@@ -3138,37 +3153,50 @@ export default class extends BaseComponent {
     }
 
     /**
-     * Set up TinyMCE on a quiz question's comment textarea.
+     * Set up TinyMCE on a criterion's comment textarea: a quiz question's comment, or a forum's remark.
      *
-     * Clones the configuration the page ships for these editors and points its
-     * file picker (images, media, recorded audio) at this comment's draft area.
+     * A quiz question's comment works on its draft area, with the configuration the page ships for these editors,
+     * its file picker (images, media, recorded audio) pointed at that area. A forum's remark has no files, and
+     * uses the configuration of the editors in panels.
      *
      * @param {HTMLTextAreaElement} textarea The comment textarea, already in the page.
-     * @param {number} criterionId The question slot.
-     * @param {number} draftitemid The comment's draft area item ID.
+     * @param {number} criterionId The question slot, or the criterion.
+     * @param {number} draftitemid The comment's draft area item ID; 0 for a remark without files.
      */
-    async _setupQuestionCommentEditor(textarea, criterionId, draftitemid) {
-        let options;
-        try {
-            options = JSON.parse(this.reactive.state.ui.questionCommentEditor);
-        } catch {
-            this._attachAutocomplete(textarea);
-            return;
-        }
-        options.draftitemid = draftitemid;
-        Object.values(options.filepicker || {}).forEach((fp) => {
-            fp.itemid = draftitemid;
-            // The file picker reuses the instance (and so the draft area) of a
-            // client_id it has seen, so each editor needs its own.
-            fp.client_id = (fp.client_id || 'ug') + '_' + draftitemid;
-        });
-
+    async _setupCommentEditor(textarea, criterionId, draftitemid) {
         let editor;
-        try {
-            editor = await setupForTarget(textarea, options);
-        } catch (error) {
-            Notification.exception(error);
-            return;
+        if (!draftitemid) {
+            editor = await createRichTextEditor(textarea);
+            if (!editor) {
+                if (textarea.isConnected) {
+                    // Stays a plain box, which must hold text, not the HTML given to the editor.
+                    textarea.value = htmlToText(textarea.value);
+                    this._guideRemarks[criterionId] = textarea.value;
+                    this._attachAutocomplete(textarea);
+                }
+                return;
+            }
+        } else {
+            let options;
+            try {
+                options = JSON.parse(this.reactive.state.ui.questionCommentEditor);
+            } catch {
+                this._attachAutocomplete(textarea);
+                return;
+            }
+            options.draftitemid = draftitemid;
+            Object.values(options.filepicker || {}).forEach((fp) => {
+                fp.itemid = draftitemid;
+                // The file picker reuses the instance (and so the draft area) of a
+                // client_id it has seen, so each editor needs its own.
+                fp.client_id = (fp.client_id || 'ug') + '_' + draftitemid;
+            });
+            try {
+                editor = await setupForTarget(textarea, options);
+            } catch (error) {
+                Notification.exception(error);
+                return;
+            }
         }
         // The rows were rebuilt (another student) while the editor loaded.
         if (!textarea.isConnected) {
@@ -3840,7 +3868,7 @@ export default class extends BaseComponent {
             const hasText = values.remark !== undefined && values.remark !== null;
             if (editor && (hasHtml || hasText)) {
                 editor.setContent(hasHtml ? String(values.remarkhtml) : textToHtml(values.remark));
-                editor.fire('change');
+                editor.dispatch('change');
             } else if (remarkInput && (hasText || hasHtml)) {
                 const div = document.createElement('div');
                 div.innerHTML = hasHtml ? String(values.remarkhtml) : '';
@@ -3886,6 +3914,74 @@ export default class extends BaseComponent {
             return {score, remark: htmlToText(html), remarkhtml: html};
         }
         return {score, remark: remarkInput ? remarkInput.value : null};
+    }
+
+    /**
+     * The overall feedback as it stands, saved or not, for grader_api.getFeedback().
+     *
+     * @return {{html: string}|null} Null when there is no feedback editor (feedback comments are off).
+     */
+    apiGetFeedback() {
+        const textarea = this.getElement(this.selectors.FEEDBACK_INPUT);
+        if (!textarea) {
+            return null;
+        }
+        const wrapper = this.getElement(this.selectors.FEEDBACK_EDITOR_WRAPPER);
+        if (wrapper && wrapper.classList.contains('d-none')) {
+            // Saved feedback shown read-only: the editor may not hold it yet.
+            const state = this.reactive.state;
+            return {html: state.grade?.feedbackdraft || state.grade?.feedback || ''};
+        }
+        const editor = getInstanceForElementId(textarea.id);
+        return {html: editor ? editor.getContent() : textarea.value};
+    }
+
+    /**
+     * Put HTML in the overall feedback as the teacher's own edit, unsaved, for grader_api.setFeedback(). Saved
+     * feedback shown read-only is opened for editing first, without moving focus: the teacher is typing elsewhere.
+     *
+     * @param {string} html The feedback.
+     * @return {boolean} Whether it was put in.
+     */
+    apiSetFeedback(html) {
+        const textarea = this.getElement(this.selectors.FEEDBACK_INPUT);
+        if (!textarea || this.reactive.state.ui?.saving) {
+            return false;
+        }
+        const wrapper = this.getElement(this.selectors.FEEDBACK_EDITOR_WRAPPER);
+        if (wrapper && wrapper.classList.contains('d-none')) {
+            this._editingFeedback = true;
+            this._setFeedbackSectionExpanded(true);
+            this.getElement(this.selectors.FEEDBACK_DISPLAY)?.classList.add('d-none');
+            wrapper.classList.remove('d-none');
+        }
+        const editor = getInstanceForElementId(textarea.id);
+        if (editor) {
+            editor.setContent(html);
+        } else {
+            textarea.value = html;
+        }
+        DirtyTracker.markDirty('feedback');
+        this._cacheFeedbackValue(html);
+        this._feedbackChanged();
+        return true;
+    }
+
+    /**
+     * Tell other plugins that the overall feedback changed, whoever changed it:
+     * local_unifiedgrader:feedbackchanged on the grader's container, once for all the changes made together.
+     */
+    _feedbackChanged() {
+        if (this._feedbackChangePending) {
+            return;
+        }
+        this._feedbackChangePending = true;
+        queueMicrotask(() => {
+            this._feedbackChangePending = false;
+            this.element.closest('.local-unifiedgrader-container')?.dispatchEvent(
+                new CustomEvent('local_unifiedgrader:feedbackchanged'),
+            );
+        });
     }
 
     /**

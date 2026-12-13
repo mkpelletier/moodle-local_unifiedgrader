@@ -14,11 +14,18 @@
   - `getCriterionValues()` reads one criterion as it stands, saved or not;
   - a `criterionchanged` event fires whenever a criterion changes, whoever changed it;
   - `fillCriterion()` with `edited` takes what the teacher typed in a panel as their own edit, with no badge.
+  - `getFeedback()`, `setFeedback()` and a `feedbackchanged` event for the overall feedback;
+  - `createRichTextEditor()` gives a panel's own field the grader's rich text editor.
 - While a panel fills the marking side, a bar under it shows the grade as it stands, whether it is saved, and the grader's Save button. It saves with the usual checks and says when a mark is out of range.
 - `fillCriterion()` takes a quiz comment as plain text: a rich text comment editor gets it as escaped paragraphs, and undo puts the editor's HTML back unchanged.
 - Panels are told the assignment attempt on screen (`attemptnumber`) and are told again when the teacher picks another attempt.
 - While a criterion filled this way is unchanged and unsaved, moving to another student or quiz attempt asks the teacher first. Typed marks are still saved without asking, as before.
 - Nothing changes in the grader when no plugin uses them.
+
+### Changed
+
+- A forum's marking guide remarks have the rich text editor, as quiz question comments do, when the site's editor is TinyMCE. Students see forum remarks only on the grader's feedback page, which shows them formatted. A remark saved before keeps its paragraphs. An assignment's remarks stay plain text, because Moodle's assignment page shows them as plain text.
+- The comment editors are told of a change with `dispatch()`, since TinyMCE 9 drops `fire()`.
 
 ## v3.1.0 (2026121100)
 
