@@ -352,8 +352,8 @@ class integration_test extends \advanced_testcase {
         $this->setUser($scenario->teacher);
         $adapter = adapter_factory::create($scenario->cm->id);
         $remark = '<p><strong>Well argued.</strong></p><ul><li>Cite verse 14.</li></ul>';
-        $this->assertTrue($adapter->save_grade($student->id, 15, '', FORMAT_HTML,
-            ['criteria' => [$criterionid => ['score' => 15, 'remark' => $remark]]]));
+        $advancedgrading = ['criteria' => [$criterionid => ['score' => 15, 'remark' => $remark]]];
+        $this->assertTrue($adapter->save_grade($student->id, 15, '', FORMAT_HTML, $advancedgrading));
 
         $fill = json_decode($adapter->get_grade_data($student->id)['rubricdata'], true);
         $this->assertSame($remark, $fill['criteria'][$criterionid]['remark']);

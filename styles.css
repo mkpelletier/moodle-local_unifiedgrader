@@ -3235,7 +3235,8 @@ body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"] :is(
     mix-blend-mode: normal;
 }
 
-:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .local-unifiedgrader-container .annotation-color-btn.active {
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .local-unifiedgrader-container
+.annotation-color-btn.active {
     border-color: #fff !important;
     box-shadow: 0 0 0 1px #182234, 0 0 0 3px #e8eaf0;
 }
@@ -3252,7 +3253,8 @@ body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"] :is(
 /* stylelint-enable declaration-no-important */
 
 :is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .annotation-comment-tooltip,
-:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .local-unifiedgrader-clib-toast {
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+.local-unifiedgrader-clib-toast {
     background: #2a3346;
     color: #fff;
 }
