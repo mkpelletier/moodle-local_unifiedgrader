@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.2.1 (2026121401)
 
 ### New: recording from a panel another plugin adds
 
