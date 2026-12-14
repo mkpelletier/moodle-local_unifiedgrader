@@ -54,7 +54,7 @@
 
 .local-unifiedgrader-container [data-region="participant-list"] .list-group-item.active {
     background-color: var(--bs-primary);
-    color: var(--bs-white);
+    color: #fff;
 }
 
 /* Allow the student navigator and comments dropdowns to overflow the fixed-height header. */
@@ -69,7 +69,7 @@
     right: 0;
     width: 320px;
     z-index: 200;
-    background-color: #fff;
+    background-color: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.375rem;
     box-shadow: 0 0.5rem 1rem rgba(0, 0, 0, 0.15);
@@ -102,7 +102,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: rgba(255, 255, 255, 0.7);
+    background-color: var(--ug-veil, rgba(255, 255, 255, 0.7));
     z-index: 100;
 }
 
@@ -131,7 +131,7 @@
 
 /* PDF viewer. */
 .local-unifiedgrader-container [data-region="pdf-viewer"] {
-    background-color: var(--bs-gray-200, #e9ecef);
+    background-color: var(--bs-secondary-bg, #e9ecef);
 }
 
 .local-unifiedgrader-container [data-region="pdf-page-container"] {
@@ -180,7 +180,7 @@
 .annotation-comment-picker {
     position: absolute;
     z-index: 10;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.375rem;
     padding: 0;
@@ -248,7 +248,7 @@
     overflow-y: auto;
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.25rem;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     margin-top: 0.25rem;
     margin-bottom: 0.25rem;
 }
@@ -281,7 +281,7 @@
     overflow-y: auto;
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.25rem;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
     margin-top: 2px;
 }
@@ -427,7 +427,7 @@
 
 /* Student feedback view — PDF viewer needs the same canvas positioning. */
 .local-unifiedgrader-feedback [data-region="pdf-viewer"] {
-    background-color: var(--bs-gray-200, #e9ecef);
+    background-color: var(--bs-secondary-bg, #e9ecef);
 }
 
 .local-unifiedgrader-feedback [data-region="pdf-canvas-wrapper"] {
@@ -530,7 +530,7 @@
     width: 280px;
     max-width: calc(100vw - 2rem);
     z-index: 200;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.5rem;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
@@ -588,7 +588,7 @@
     width: 320px;
     max-width: calc(100vw - 2rem);
     z-index: 1050;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 2px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.75rem;
     box-shadow: 0 8px 32px rgba(0, 0, 0, 0.18);
@@ -603,7 +603,7 @@
     max-width: calc(100vw - 2rem);
     max-height: 520px;
     z-index: 200;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.75rem;
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
@@ -658,6 +658,11 @@
     gap: 0.375rem;
 }
 
+/* Moodle core paints spans in any .comment-meta plain grey, too faint to read. */
+.comment-bubble .comment-meta span {
+    color: inherit;
+}
+
 .comment-bubble-own .comment-meta {
     justify-content: flex-end;
 }
@@ -684,7 +689,7 @@
 }
 
 .comment-bubble-other .comment-body {
-    background-color: var(--bs-gray-100, #f8f9fa);
+    background-color: var(--ug-bubble, var(--bs-tertiary-bg, #f8f9fa));
     color: var(--bs-body-color, #212529);
     border-bottom-left-radius: 0.25rem;
 }
@@ -783,7 +788,7 @@
 }
 
 .ug-friction-ring-track {
-    stroke: var(--bs-gray-200, #e9ecef);
+    stroke: var(--bs-secondary-bg, #e9ecef);
 }
 
 .ug-friction-ring [data-region="friction-ring-progress"] {
@@ -818,7 +823,7 @@
 .ug-friction-remark {
     padding: 0.75rem 1rem;
     border-left: 3px solid var(--bs-primary, #0d6efd);
-    background: var(--bs-gray-100, #f8f9fa);
+    background: var(--bs-tertiary-bg, #f8f9fa);
     border-radius: 0.25rem;
 }
 
@@ -860,8 +865,8 @@
     bottom: -2px;
     right: -2px;
     font-size: 1rem;
-    color: #198754;
-    background: #fff;
+    color: var(--ug-green, #198754);
+    background: var(--ug-surface, #fff);
     border-radius: 50%;
     line-height: 1;
 }
@@ -885,7 +890,7 @@
     max-height: 320px;
     overflow-y: auto;
     z-index: 200;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.5rem;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.1);
@@ -915,7 +920,7 @@
     max-width: calc(100vw - 1rem);
     max-height: 600px;
     z-index: 300;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.75rem;
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.14);
@@ -1021,7 +1026,7 @@
     max-width: calc(100vw - 2rem);
     max-height: 400px;
     z-index: 200;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.75rem;
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.12);
@@ -1035,7 +1040,7 @@
     max-width: calc(100vw - 1rem);
     max-height: 400px;
     z-index: 300;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.75rem;
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.14);
@@ -1158,7 +1163,7 @@
    local-unifiedgrader-help-.
    ------------------------------------------------------------------------- */
 .local-unifiedgrader-help {
-    --ughelp-accent: var(--bs-primary, #0f6cbf);
+    --ughelp-accent: var(--ug-accent, var(--bs-primary, #0f6cbf));
     --ughelp-border: var(--bs-border-color, #dee2e6);
     --ughelp-muted: var(--bs-secondary-color, #565e64);
     --ughelp-soft: var(--bs-tertiary-bg, #f8f9fa);
@@ -1495,7 +1500,7 @@
     height: 1.85rem;
     border-radius: 50%;
     background-color: var(--ughelp-accent);
-    color: #fff;
+    color: var(--ug-accent-ink, #fff);
     font-size: 0.9rem;
     font-weight: 700;
     line-height: 1.85rem;
@@ -1691,7 +1696,7 @@
 }
 
 .local-unifiedgrader-help-dot-red {
-    color: #ca3120;
+    color: var(--ug-red, #ca3120);
 }
 
 .local-unifiedgrader-help-dot-yellow {
@@ -1699,7 +1704,7 @@
 }
 
 .local-unifiedgrader-help-dot-green {
-    color: #357a32;
+    color: var(--ug-green, #357a32);
 }
 
 .local-unifiedgrader-help-dot-grey {
@@ -1994,7 +1999,7 @@
    backdrop with each source on a centred white "paper" sheet — so toggling
    between the original and the translation reads as the same document. */
 .local-unifiedgrader-container [data-region="translation-view"] {
-    background-color: var(--bs-gray-200, #e9ecef);
+    background-color: var(--bs-secondary-bg, #e9ecef);
 }
 
 .local-unifiedgrader-translation-slot {
@@ -2012,7 +2017,7 @@
 }
 
 .local-unifiedgrader-translation-page {
-    background: #fff;
+    background: var(--ug-surface, #fff);
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
     width: 100%;
     max-width: 794px; /* A4 at 96dpi — matches the PDF page sheet. */
@@ -2077,7 +2082,7 @@
     max-height: calc(100vh - 24px);
     overflow-y: auto;
     overflow-x: hidden;
-    background: #fff;
+    background: var(--ug-surface, #fff);
     border: 1px solid var(--bs-border-color, #dee2e6);
     border-radius: 0.375rem;
     box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.2);
@@ -2187,7 +2192,7 @@
     width: 0;
     min-height: 1.4rem;
     margin: 0 0.15rem;
-    border-left: 1px solid #dee2e6;
+    border-left: 1px solid var(--ug-line, #dee2e6);
 }
 
 /* The mark selected via click (targetable by the toolbar delete button). */
@@ -2405,15 +2410,15 @@
 }
 
 .local-unifiedgrader-mark-tick {
-    color: #198754;
+    color: var(--ug-green, #198754);
 }
 
 .local-unifiedgrader-mark-cross {
-    color: #dc3545;
+    color: var(--ug-red, #dc3545);
 }
 
 .local-unifiedgrader-mark-query {
-    color: #0d6efd;
+    color: var(--ug-blue, #0d6efd);
 }
 
 span.local-unifiedgrader-mark-highlight {
@@ -2639,7 +2644,7 @@ span.local-unifiedgrader-mark-highlight {
     gap: 1.25rem;
 }
 .ug-dates-muted {
-    color: #5a6068;
+    color: var(--ug-muted, #5a6068);
     font-size: 0.875rem;
 }
 .ug-dates-student {
@@ -2660,20 +2665,20 @@ span.local-unifiedgrader-mark-highlight {
     font-weight: 600;
 }
 .ug-dates-status-success {
-    background: #e6f4ea;
-    color: #1e5c32;
+    background: var(--ug-good-bg, #e6f4ea);
+    color: var(--ug-good-ink, #1e5c32);
 }
 .ug-dates-status-warning {
-    background: #fff4e5;
-    color: #7a4100;
+    background: var(--ug-warn-bg, #fff4e5);
+    color: var(--ug-warn-ink, #7a4100);
 }
 .ug-dates-status-neutral {
-    background: #f1f3f5;
-    color: #343a40;
+    background: var(--ug-neutral-bg, #f1f3f5);
+    color: var(--ug-neutral-ink, #343a40);
 }
 .ug-dates-extend {
     padding: 1rem;
-    border: 1px solid #dee2e6;
+    border: 1px solid var(--ug-line, #dee2e6);
     border-radius: 0.5rem;
 }
 .ug-dates-extend-head {
@@ -2697,15 +2702,15 @@ span.local-unifiedgrader-mark-highlight {
 .ug-dates-chip {
     min-height: 44px;
     padding: 0 1rem;
-    border: 1px solid #adb5bd;
+    border: 1px solid var(--ug-chip-line, #adb5bd);
     border-radius: 22px;
-    background: #fff;
-    color: #1d2125;
+    background: var(--ug-surface, #fff);
+    color: var(--ug-chip-ink, #1d2125);
     font-size: 0.875rem;
     font-weight: 600;
 }
 .ug-dates-chip:hover {
-    border-color: #6f42c1;
+    border-color: var(--ug-chip-hover, #6f42c1);
 }
 .ug-dates-chip.is-pressed {
     border-color: #6f42c1;
@@ -2731,7 +2736,7 @@ span.local-unifiedgrader-mark-highlight {
 }
 .ug-dates-table thead th {
     padding: 0 0.75rem 0.5rem;
-    color: #5a6068;
+    color: var(--ug-muted, #5a6068);
     font-size: 0.8125rem;
     font-weight: 600;
     letter-spacing: 0.02em;
@@ -2742,7 +2747,7 @@ span.local-unifiedgrader-mark-highlight {
     padding: 0.375rem 0.75rem;
     min-height: 56px;
     height: 56px;
-    border-top: 1px solid #e9ecef;
+    border-top: 1px solid var(--ug-line, #e9ecef);
     vertical-align: middle;
 }
 .ug-dates-table tbody th {
@@ -2757,10 +2762,10 @@ span.local-unifiedgrader-mark-highlight {
     width: 30%;
 }
 .ug-dates-table tbody tr.is-changed {
-    background: #fbfaff;
+    background: var(--ug-changed-bg, #fbfaff);
 }
 .ug-dates-default.is-replaced {
-    color: #6c757d;
+    color: var(--ug-muted, #6c757d);
     text-decoration: line-through;
 }
 .ug-dates-cell {
@@ -2780,12 +2785,12 @@ span.local-unifiedgrader-mark-highlight {
     white-space: nowrap;
 }
 .ug-dates-badge-extension {
-    background: #efe7fb;
-    color: #4b2a8a;
+    background: var(--ug-extension-bg, #efe7fb);
+    color: var(--ug-extension-ink, #4b2a8a);
 }
 .ug-dates-badge-override {
-    background: #fff4e5;
-    color: #7a4100;
+    background: var(--ug-warn-bg, #fff4e5);
+    color: var(--ug-warn-ink, #7a4100);
 }
 .ug-dates-rowaction {
     min-height: 44px;
@@ -2799,12 +2804,12 @@ span.local-unifiedgrader-mark-highlight {
 }
 .ug-dates-removeall {
     padding-left: 0;
-    color: #b3261e;
+    color: var(--ug-red, #b3261e);
     font-weight: 600;
 }
 .ug-dates-summary {
     flex-grow: 1;
-    color: #5a6068;
+    color: var(--ug-muted, #5a6068);
     font-size: 0.875rem;
     text-align: right;
 }
@@ -2820,13 +2825,13 @@ span.local-unifiedgrader-mark-highlight {
     background: currentcolor;
 }
 .ug-proctor-dot[data-level="red"] {
-    color: #b3261e;
+    color: var(--ug-red, #b3261e);
 }
 .ug-proctor-dot[data-level="yellow"] {
     color: #e0a100;
 }
 .ug-proctor-dot[data-level="green"] {
-    color: #2e7d32;
+    color: var(--ug-green, #2e7d32);
 }
 .ug-proctor-dot[data-level="pending"] {
     color: #8a9099;
@@ -2989,3 +2994,275 @@ span.local-unifiedgrader-mark-highlight {
     background-color: var(--bs-info-bg-subtle, #cff4fc);
     border: var(--bs-border-width) solid var(--bs-info-border-subtle, #9eeaf9);
 }
+
+/* A theme's "secondary" can be a light grey, as Moodle's is, and a badge's text is white. */
+:is([class*="unifiedgrader"], .path-local-unifiedgrader .modal) .badge.bg-secondary {
+    /* stylelint-disable-next-line declaration-no-important */
+    background-color: #5c636a !important;
+    color: #fff;
+}
+
+/* ---------------------------------------------------------------------------
+   Dark mode.
+
+   There are two. Boost's sets data-bs-theme on the page and darkens Bootstrap's
+   colour variables. The Simple course format's own repaints Moodle's elements one
+   by one and leaves those variables light, so the first block gives this plugin's
+   areas that format's dark colours. The blocks after it cover what is not drawn
+   from the variables, for both.
+
+   A document page (a PDF, the editor's writing area) stays white on purpose.
+   --------------------------------------------------------------------------- */
+
+/* stylelint-disable indentation -- the rule does not know a selector list inside :is(). */
+body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"] :is(
+    .local-unifiedgrader-container,
+    .local-unifiedgrader-feedback,
+    .local-unifiedgrader-help,
+    .local-unifiedgrader-help-lightbox,
+    .local-unifiedgrader-friction,
+    .local-unifiedgrader-dates,
+    .local-unifiedgrader-criteria,
+    .local-unifiedgrader-clib-modal,
+    .local-unifiedgrader-comments-popout,
+    .local-unifiedgrader-clib-popout,
+    .local-unifiedgrader-penalty-popout,
+    .local-unifiedgrader-plagiarism-popout,
+    .local-unifiedgrader-segcomment-pop,
+    .local-unifiedgrader-inline-comments,
+    .ug-dates-footer,
+    .annotation-comment-picker,
+    .ug-autocomplete-dropdown,
+    #ug-feedback-banner,
+    .path-local-unifiedgrader :is(.modal, .embedded-main, #region-main)
+) {
+    --bs-body-color: #e8eaf0;
+    --bs-body-color-rgb: 232, 234, 240;
+    --bs-body-bg: #182234;
+    --bs-body-bg-rgb: 24, 34, 52;
+    --bs-emphasis-color: #fff;
+    --bs-emphasis-color-rgb: 255, 255, 255;
+    --bs-heading-color: #e8eaf0;
+    --bs-secondary-color: #a8b0c3;
+    --bs-secondary-bg: #0f1420;
+    --bs-tertiary-bg: #1e293d;
+    --bs-tertiary-bg-rgb: 30, 41, 61;
+    --bs-border-color: #2a3346;
+    --bs-border-color-translucent: rgba(255, 255, 255, 0.12);
+    --bs-link-color: #6cb2f5;
+    --bs-link-color-rgb: 108, 178, 245;
+    --bs-link-hover-color: #9accfa;
+    --bs-link-hover-color-rgb: 154, 204, 250;
+    --bs-code-color: #f0a3c8;
+    --bs-primary-text-emphasis: #9accfa;
+    --bs-primary-bg-subtle: #142943;
+    --bs-primary-border-subtle: #2a4a7a;
+    --bs-success-text-emphasis: #34d399;
+    --bs-success-bg-subtle: #0f2e22;
+    --bs-success-border-subtle: #1a4a37;
+    --bs-danger-text-emphasis: #f87171;
+    --bs-danger-bg-subtle: #3a1418;
+    --bs-danger-border-subtle: #5c2028;
+    --bs-warning-text-emphasis: #fbbf24;
+    --bs-warning-bg-subtle: #3a2e0f;
+    --bs-warning-border-subtle: #5c491a;
+    --bs-info-text-emphasis: #5bc0f8;
+    --bs-info-bg-subtle: #0f2c3a;
+    --bs-info-border-subtle: #1a4a5c;
+    color: var(--bs-body-color);
+}
+
+/* That format brightens every link with a filter, which washes out buttons and chips. */
+body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"] :is(
+    .local-unifiedgrader-container,
+    .local-unifiedgrader-feedback,
+    .local-unifiedgrader-help,
+    .local-unifiedgrader-help-lightbox,
+    .local-unifiedgrader-friction,
+    .local-unifiedgrader-dates,
+    .local-unifiedgrader-criteria,
+    .local-unifiedgrader-clib-modal,
+    .local-unifiedgrader-comments-popout,
+    .local-unifiedgrader-clib-popout,
+    .local-unifiedgrader-penalty-popout,
+    .local-unifiedgrader-plagiarism-popout,
+    .local-unifiedgrader-segcomment-pop,
+    .local-unifiedgrader-inline-comments,
+    .ug-dates-footer,
+    .annotation-comment-picker,
+    .ug-autocomplete-dropdown,
+    #ug-feedback-banner,
+    .path-local-unifiedgrader :is(.modal, .embedded-main, #region-main)
+) :is(a, a:hover) {
+    filter: none;
+}
+
+/* Bootstrap draws the close cross in black. */
+body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"] :is(
+    .local-unifiedgrader-container,
+    .local-unifiedgrader-feedback,
+    .local-unifiedgrader-help,
+    .local-unifiedgrader-help-lightbox,
+    .local-unifiedgrader-friction,
+    .local-unifiedgrader-dates,
+    .local-unifiedgrader-criteria,
+    .local-unifiedgrader-clib-modal,
+    .local-unifiedgrader-comments-popout,
+    .local-unifiedgrader-clib-popout,
+    .local-unifiedgrader-penalty-popout,
+    .local-unifiedgrader-plagiarism-popout,
+    .local-unifiedgrader-segcomment-pop,
+    .local-unifiedgrader-inline-comments,
+    .ug-dates-footer,
+    .annotation-comment-picker,
+    .ug-autocomplete-dropdown,
+    #ug-feedback-banner,
+    .path-local-unifiedgrader :is(.modal, .embedded-main, #region-main)
+) .btn-close {
+    filter: invert(1) brightness(1.4);
+}
+
+:is(
+    [data-bs-theme="dark"],
+    body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]
+) {
+    --ug-surface: #1e293d;
+    --ug-veil: rgba(15, 20, 32, 0.75);
+    --ug-bubble: #2f3b54;
+    --ug-muted: #a8b0c3;
+    --ug-good-bg: #0f2e22;
+    --ug-good-ink: #34d399;
+    --ug-warn-bg: #3a2e0f;
+    --ug-warn-ink: #fbbf24;
+    --ug-neutral-bg: #2a3346;
+    --ug-neutral-ink: #e8eaf0;
+    --ug-extension-bg: #34265a;
+    --ug-extension-ink: #cfbcf7;
+    --ug-line: #4a5568;
+    --ug-changed-bg: #231f3d;
+    --ug-chip-line: #7c8598;
+    --ug-chip-ink: #e8eaf0;
+    --ug-chip-hover: #b79af2;
+    --ug-red: #f87171;
+    --ug-green: #34d399;
+    --ug-blue: #6cb2f5;
+    --ug-accent-ink: #0f1420;
+    --ug-accent: #6cb2f5;
+}
+
+[data-bs-theme="dark"] {
+    --ug-surface: var(--bs-tertiary-bg, #1e293d);
+}
+
+/* A site's own styles often put a light panel behind a page's content, for the light mode. */
+[data-bs-theme="dark"] .path-local-unifiedgrader #page.drawers .main-inner {
+    background-color: var(--bs-body-bg);
+}
+
+/* stylelint-disable declaration-no-important -- Bootstrap's and the format's utility classes are important too. */
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .text-primary {
+    color: #6cb2f5 !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .text-success {
+    color: #34d399 !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .text-danger {
+    color: #fb8f8f !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .text-warning {
+    color: #fbbf24 !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .text-info {
+    color: #5bc0f8 !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .bg-white {
+    background-color: var(--bs-body-bg) !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .bg-light {
+    background-color: var(--bs-tertiary-bg) !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .badge:is(.bg-secondary, .bg-light) {
+    background-color: #3b465c !important;
+    color: #e8eaf0 !important;
+    filter: none;
+    mix-blend-mode: normal;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .local-unifiedgrader-container .annotation-color-btn.active {
+    border-color: #fff !important;
+    box-shadow: 0 0 0 1px #182234, 0 0 0 3px #e8eaf0;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    [class*="unifiedgrader"],
+    .ug-dates-footer,
+    .path-local-unifiedgrader .modal,
+    .path-local-unifiedgrader #region-main
+) .list-group-item.active i {
+    color: #fff !important;
+}
+
+/* stylelint-enable declaration-no-important */
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .annotation-comment-tooltip,
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .local-unifiedgrader-clib-toast {
+    background: #2a3346;
+    color: #fff;
+}
+
+/* Marks on the white page of a PDF keep the colours of the light mode. */
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) .local-unifiedgrader-pdfmarks {
+    --ug-green: #198754;
+    --ug-red: #dc3545;
+    --ug-blue: #0d6efd;
+    color: #1d2125;
+}
+
+/* stylelint-enable indentation */

@@ -399,7 +399,7 @@
 
     {{! Loading overlay }}
     <div data-region="loading-overlay" class="d-none position-absolute top-0 start-0 w-100 h-100"
-         style="background: rgba(255,255,255,0.7); z-index: 100;">
+         style="background: var(--ug-veil, rgba(255,255,255,0.7)); z-index: 100;">
         <div class="d-flex align-items-center justify-content-center h-100">
             <div class="spinner-border text-primary" role="status">
                 <span class="visually-hidden">{{#str}} loading, local_unifiedgrader {{/str}}</span>

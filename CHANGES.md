@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.2.0 (2026121400)
 
 ### New: more for plugins that add a grader panel
 
@@ -26,6 +26,13 @@
 
 - A forum's marking guide remarks have the rich text editor, as quiz question comments do, when the site's editor is TinyMCE. Students see forum remarks only on the grader's feedback page, which shows them formatted. A remark saved before keeps its paragraphs. An assignment's remarks stay plain text, because Moodle's assignment page shows them as plain text.
 - The comment editors are told of a change with `dispatch()`, since TinyMCE 9 drops `fire()`.
+
+### Fixed
+
+- Dark mode, both Boost's and the Simple course format's: the grader and its pop-ups, the students' feedback pages, the comment library, the dates dialogue and the help page have dark surfaces and readable text. Before, marking guide criteria, notes for graders, notes and most pop-ups could not be read. Document pages and the editor's writing area stay white.
+- Grey badges, such as a criterion's "Max: 25", were white on pale grey. They are white on dark grey now.
+- The number on a red or orange comment pin is black, which reads better on it than the dark grey did.
+- The name and time above a submission comment were a grey too faint to read, in light mode as well.
 
 ## v3.1.0 (2026121100)
 

@@ -2830,11 +2830,11 @@ export default class extends BaseComponent {
      * would fail WCAG AA (4.5:1) on that background — as on a bright yellow —
      * where a dark number reads far better. Keeps the dark swatches on white.
      * @param {string} bg A #RRGGBB background colour.
-     * @return {string} '#fff' or a dark ink.
+     * @return {string} '#fff' or '#000'. A softer black falls short on the red and orange pins.
      */
     _textOn(bg) {
         const whiteContrast = 1.05 / (this._relLum(bg) + 0.05);
-        return whiteContrast >= 4.5 ? '#fff' : '#212529';
+        return whiteContrast >= 4.5 ? '#fff' : '#000';
     }
 
     // --- History (undo/redo), selection, delete, clear --------------------------

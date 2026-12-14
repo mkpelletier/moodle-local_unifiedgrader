@@ -912,12 +912,12 @@ class feedback_data_helper {
     }
 
     /**
-     * The legible number ink (#fff or a dark ink) for a marker background colour,
+     * The legible number ink (#fff or #000) for a marker background colour,
      * mirroring the client-side _textOn: white unless it fails WCAG AA (4.5:1) on
      * the given background, as on a bright yellow pin.
      *
      * @param string $hex A #RRGGBB colour.
-     * @return string '#fff' or '#212529'.
+     * @return string '#fff' or '#000'.
      */
     private static function marker_ink(string $hex): string {
         $m = [];
@@ -929,7 +929,7 @@ class feedback_data_helper {
             return $v <= 0.03928 ? $v / 12.92 : pow(($v + 0.055) / 1.055, 2.4);
         };
         $l = 0.2126 * $lin($m[1]) + 0.7152 * $lin($m[2]) + 0.0722 * $lin($m[3]);
-        return (1.05 / ($l + 0.05)) >= 4.5 ? '#fff' : '#212529';
+        return (1.05 / ($l + 0.05)) >= 4.5 ? '#fff' : '#000';
     }
 
     /**
