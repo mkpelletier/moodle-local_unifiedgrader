@@ -138,6 +138,12 @@ Version 4 (`API_VERSION >= 4`) lets a panel show the marking fields itself. It s
 - `createRichTextEditor(textarea)` makes a panel's textarea a rich text editor set up as the grader's are, without files, or resolves to null when the site's editor is not TinyMCE. Remove it (`editor.remove()`) before taking the textarea out of the page.
 - Under a panel in `fill` mode, the grader shows its own bar: the grade as it stands, whether it is saved, and its Save button, which saves with the usual checks.
 
+Version 5 (`API_VERSION >= 5`) adds recording. It still saves nothing:
+
+- `createRichTextEditor(textarea, {feedback: true})` makes the editor for a panel's copy of the overall feedback. It can hold files, kept with the overall feedback's own, so the site's recorder and image button work in it.
+- `canRecordFeedback()` tells whether the teacher can record audio into the overall feedback: the feedback editor must have an audio recorder (SATS Recorder, or Moodle's own).
+- `recordFeedback({script, expect})` opens that recorder, with `script` (plain text to read aloud) shown in it. The recording goes at the end of the overall feedback, unsaved. Resolves to whether the recorder opened.
+
 ## For developers: reading the comment library
 
 `\local_unifiedgrader\api\comment_library_reader` is a stable, read-only API:

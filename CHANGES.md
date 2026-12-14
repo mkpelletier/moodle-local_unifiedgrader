@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### New: recording from a panel another plugin adds
+
+- Browser API version 5:
+  - `canRecordFeedback()` and `recordFeedback()` open the site's audio recorder for the overall feedback, with words to read aloud shown in it. The recording goes at the end of the overall feedback, unsaved.
+  - `createRichTextEditor()` with `feedback` gives a panel's copy of the overall feedback an editor that can hold files, so the recorder and the image button work in it.
+- Nothing changes in the grader when no plugin uses them.
+
 ## v3.2.0 (2026121400)
 
 ### New: more for plugins that add a grader panel

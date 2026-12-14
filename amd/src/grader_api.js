@@ -21,7 +21,7 @@
  *  - API_VERSION: goes up when something is added. 2 added heading and expect. 3 added
  *    the layout, panel modes, showInPreview and the criteria functions below. 4 added
  *    getCriterionValues, the criterionchanged event, fillCriterion's edited option and the bar under a
- *    panel in 'fill' mode.
+ *    panel in 'fill' mode. 5 added createRichTextEditor's feedback option, canRecordFeedback and recordFeedback.
  *  - insertFeedback(text, {mode, heading, expect}): put plain text into the feedback editor, unsaved.
  *  - getCurrentStudent(): {cmid, userid, attemptid, attemptnumber} of the student on screen (attemptnumber: version 3).
  *  - getLayout(), setLayout(layout), onLayoutChange(callback): 'both', 'preview' or 'grade'.
@@ -32,7 +32,9 @@
  *  - getFeedback(), setFeedback(html, {expect}): the overall feedback, read and written as the teacher's
  *    own edit, unsaved (version 4).
  *  - createRichTextEditor(textarea): a rich text editor, set up as the grader's are, for a panel's own
- *    field (version 4).
+ *    field (version 4); for the overall feedback, with its files (version 5).
+ *  - canRecordFeedback(), recordFeedback({script, expect}): open the site's audio recorder for the overall
+ *    feedback, with the words to read beside it (version 5).
  *  - hasUnreviewedSuggestions(): whether a criterion filled with a note is still unchanged and unsaved.
  *    Before moving to another student or attempt, the grader asks the teacher while one is.
  *
@@ -58,7 +60,7 @@ const FEEDBACK_EDITOR_WRAPPER = '[data-region="feedback-editor-wrapper"]';
 const EDIT_FEEDBACK_BTN = '[data-action="edit-feedback"]';
 
 /** @type {number} The version of this API. */
-export const API_VERSION = 4;
+export const API_VERSION = 5;
 
 /** @type {object|null} The grader's reactive instance, set by registerGrader(). */
 let reactive = null;
@@ -536,19 +538,136 @@ export const setFeedback = (html, options = {}) => {
  * meant to be copied into the grader's editors (version 4). The panel removes the editor (editor.remove()) before it
  * takes the textarea out of the page.
  *
+ * With options.feedback (version 5) the field is the panel's copy of the overall feedback, written back with
+ * setFeedback(). It can then hold files, which go where the overall feedback keeps its own, so the recorder and the
+ * image button work in it.
+ *
  * @param {HTMLTextAreaElement} textarea The textarea, in the page, with an id.
+ * @param {object} [options] Options.
+ * @param {boolean} [options.feedback] Whether the field is for the overall feedback.
  * @return {Promise<object|null>} The editor, or null when the site's editor is not TinyMCE: the textarea stays plain.
  */
-export const createRichTextEditor = async(textarea) => {
-    const container = document.querySelector('.local-unifiedgrader-container');
-    if (!textarea?.id || !textarea.isConnected || !container?.dataset.paneleditor) {
+export const createRichTextEditor = async(textarea, options = {}) => {
+    const data = document.querySelector('.local-unifiedgrader-container')?.dataset;
+    const config = (options?.feedback && data?.panelfeedbackeditor) || data?.paneleditor;
+    if (!textarea?.id || !textarea.isConnected || !config) {
         return null;
     }
     try {
-        return await setupForTarget(textarea, JSON.parse(container.dataset.paneleditor));
+        return await setupForTarget(textarea, JSON.parse(config));
     } catch (e) {
         return null;
     }
+};
+
+/** @type {string[]} The audio buttons of the recorders an editor may have, the preferred one first. */
+const AUDIO_BUTTONS = ['tiny_satsrecorder_audio', 'tiny_recordrtc_audio'];
+
+/** @type {number} How long to wait for the recorder to open, in milliseconds. */
+const RECORDER_WAIT = 10000;
+
+/** @type {number} How long after the recorder closes its recording may still arrive in the editor, in milliseconds. */
+const RECORDING_WAIT = 5000;
+
+/**
+ * The feedback editor's button for recording audio. A recorder adds it only when the site, the browser and the
+ * teacher's capabilities allow recording.
+ *
+ * @return {object|null} The editor and the button, or null when audio cannot be recorded.
+ */
+const findRecorder = () => {
+    const editor = getInstanceForElementId(getTextarea()?.id);
+    const buttons = editor?.ui?.registry?.getAll?.().buttons ?? {};
+    const name = AUDIO_BUTTONS.find((key) => typeof buttons[key]?.onAction === 'function');
+    return name ? {editor, button: buttons[name]} : null;
+};
+
+/**
+ * Whether the teacher can record audio into the overall feedback of the student on screen (version 5).
+ *
+ * @return {boolean}
+ */
+export const canRecordFeedback = () => canInsertFeedback() && findRecorder() !== null;
+
+/**
+ * Wait for something to be true of the page.
+ *
+ * @param {function(): *} check Returns a truthy value once it is.
+ * @param {number} [limit] How long to wait, in milliseconds; none to wait as long as it takes.
+ * @return {Promise<*>} What check returned, or null when the time ran out.
+ */
+const waitFor = (check, limit = 0) => new Promise((resolve) => {
+    const started = Date.now();
+    const timer = setInterval(() => {
+        const value = check();
+        if (value || (limit && Date.now() - started > limit)) {
+            clearInterval(timer);
+            resolve(value || null);
+        }
+    }, 100);
+});
+
+/**
+ * Show the words to read above the recorder's buttons.
+ *
+ * @param {HTMLElement} modal The recorder's dialogue.
+ * @param {string} script The words, plain text.
+ */
+const showScript = async(modal, script) => {
+    const body = modal.querySelector('.modal-body');
+    if (!body || script === '') {
+        return;
+    }
+    const box = document.createElement('div');
+    box.className = 'local-unifiedgrader-recorder-script';
+    // It scrolls when it is long, so the keyboard must reach it.
+    box.tabIndex = 0;
+    box.setAttribute('role', 'region');
+    box.textContent = script;
+    body.prepend(box);
+    box.setAttribute('aria-label', await getString('recorder_script', 'local_unifiedgrader'));
+};
+
+/**
+ * Open the site's audio recorder for the overall feedback (version 5). The teacher records and attaches the recording
+ * in the recorder itself; it goes at the end of the overall feedback, unsaved.
+ *
+ * @param {object} [options] Options.
+ * @param {string} [options.script] Words for the teacher to read, plain text, shown in the recorder. They are not kept.
+ * @param {object} [options.expect] The student it is for; the recorder does not open when another is on screen.
+ * @return {Promise<boolean>} Whether the recorder opened.
+ */
+export const recordFeedback = async(options = {}) => {
+    if (!isExpected(options?.expect) || !canRecordFeedback()) {
+        return false;
+    }
+    openFeedbackEditor();
+    const {editor, button} = findRecorder();
+    const find = () => [...document.querySelectorAll('.modal.show')]
+        .find((modal) => modal.querySelector('[data-action="startstop"]'));
+
+    // The recorder inserts at the cursor, which may be in the middle of a sentence: put the recording on its own line at
+    // the end instead.
+    const place = (event) => {
+        if (/^\s*<audio\b/i.test(event.content ?? '')) {
+            editor.selection.select(editor.getBody(), true);
+            editor.selection.collapse(false);
+            event.content = `<p>${event.content}</p>`;
+        }
+    };
+    editor.on('BeforeSetContent', place);
+    button.onAction();
+    const modal = await waitFor(find, RECORDER_WAIT);
+    if (!modal) {
+        editor.off('BeforeSetContent', place);
+        return false;
+    }
+    showScript(modal, String(options?.script ?? '').trim());
+    waitFor(() => !modal.isConnected || !modal.classList.contains('show')).then(() => {
+        setTimeout(() => editor.off('BeforeSetContent', place), RECORDING_WAIT);
+        return true;
+    }).catch(() => undefined);
+    return true;
 };
 
 /** @type {string} Selector of a criterion filled by fillCriterion() that the teacher has not changed or saved. */

@@ -685,6 +685,7 @@ $string['rating_unrated'] = 'Not yet rated';
 $string['rating_your_rating'] = 'Your rating';
 $string['recalculate_penalty_confirm'] = 'This student has an existing grade with a late penalty. The extension has been saved. Would you like to recalculate the penalty based on the new due date?';
 $string['recalculatepenalty'] = 'Recalculate late penalty';
+$string['recorder_script'] = 'Script to read aloud';
 $string['recoveredunsavedchanges'] = 'Recovered unsaved changes from your last session.';
 $string['refer_cancel'] = 'Cancel';
 $string['refer_confirm'] = 'Refer';

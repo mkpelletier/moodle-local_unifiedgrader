@@ -335,6 +335,20 @@ if ($editor instanceof \editor_tiny\editor) {
     );
 }
 
+// The same for a panel's copy of the overall feedback (grader API version 5), with files: they go in the overall
+// feedback's own draft area, so what is added in the panel, such as a recording, is saved with the feedback.
+$templatedata['panelfeedbackeditor'] = '';
+if ($feedbackcommentsenabled && $editor instanceof \editor_tiny\editor) {
+    $panelfpoptions = [];
+    foreach ($fpoptions as $type => $fpoption) {
+        $panelfpoptions[$type] = clone $fpoption;
+        $panelfpoptions[$type]->client_id = uniqid();
+    }
+    $panelconfig = (new \local_unifiedgrader\tiny_editor_config())->get_config($context, $editoroptions, $panelfpoptions);
+    $panelconfig['draftitemid'] = $draftitemid;
+    $templatedata['panelfeedbackeditor'] = json_encode($panelconfig);
+}
+
 // Feedback files filemanager setup (assignfeedback_file).
 $feedbackfileshtml = '';
 $feedbackfilesdraftid = 0;
