@@ -17,7 +17,7 @@
     <version>6.9.1</version>
     <license>MIT</license>
     <sha256>
-      <file path="fabric.js">125c92d38f195e19cdcbd963791098ab0c5d48ae661223b806a19659e613764b</file>
+      <file path="fabric.js">5025253344fe79ebc6adfa9357dde1045eb053629a39ef192c84c1ea34ef180f</file>
     </sha256>
   </library>
   <library>
@@ -26,7 +26,7 @@
     <version>1.17.1</version>
     <license>MIT</license>
     <sha256>
-      <file path="pdf-lib.min.js">0f9a5cad07941f0826586c94e089d89b918c46e5c17cf2d5a3c6f666e3bc694f</file>
+      <file path="pdf-lib.min.js">278627f3a5e3efa95e77ab565f10831d3cdb9cbb617ef8388d6ff4bf962d4887</file>
     </sha256>
   </library>
 </libraries>

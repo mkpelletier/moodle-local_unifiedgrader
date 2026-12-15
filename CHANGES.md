@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.2.2 (2026121500)
+
+### Fixed: selecting PDF text to mark
+
+- Dragging across a PDF no longer jumps to select the whole document, and a tick, cross, query or comment dragged over a few words now lands, in Safari as well.
+- With "Render online text as PDF" on, marks on the online text are saved instead of failing with "segcomment_badsource".
+- No more source map warning for Fabric.js or pdf-lib in the browser console.
+
 ## v3.2.1 (2026121401)
 
 ### New: recording from a panel another plugin adds

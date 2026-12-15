@@ -1982,23 +1982,34 @@ export default class extends BaseComponent {
      * @return {?{startoffset: number, endoffset: number, anchortext: string}}
      */
     _selectionToOffsets(body, range) {
-        let start = -1;
-        let end = -1;
-        let pos = 0;
-        const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT);
-        for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-            if (n === range.startContainer) {
-                start = pos + range.startOffset;
-            }
-            if (n === range.endContainer) {
-                end = pos + range.endOffset;
-            }
-            pos += n.nodeValue.length;
+        // Clamp to the body first. A drag that overshoots a page's text ends
+        // outside it, and Safari often ends a drag on an element boundary (the
+        // text layer, or the gap between two words) rather than inside a text
+        // node. Matching text nodes alone dropped both, and the mark silently
+        // failed.
+        const r = range.cloneRange();
+        const whole = document.createRange();
+        whole.selectNodeContents(body);
+        if (r.compareBoundaryPoints(Range.START_TO_START, whole) < 0) {
+            r.setStart(body, 0);
         }
-        if (start < 0 || end < 0 || end <= start) {
+        if (r.compareBoundaryPoints(Range.END_TO_END, whole) > 0) {
+            r.setEnd(body, body.childNodes.length);
+        }
+        // Char offset of a boundary point = length of the body's text before it
+        // (Range text is the same text-node concatenation the segmenting walk uses).
+        const offsetOf = (node, offset) => {
+            const before = document.createRange();
+            before.setStart(body, 0);
+            before.setEnd(node, offset);
+            return before.toString().length;
+        };
+        const start = offsetOf(r.startContainer, r.startOffset);
+        const end = offsetOf(r.endContainer, r.endOffset);
+        if (end <= start) {
             return null;
         }
-        return {startoffset: start, endoffset: end, anchortext: range.toString()};
+        return {startoffset: start, endoffset: end, anchortext: r.toString()};
     }
 
     /**

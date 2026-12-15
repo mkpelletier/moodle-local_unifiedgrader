@@ -305,6 +305,39 @@ final class team_marks_test extends \core_privacy\tests\provider_testcase {
     }
 
     /**
+     * The online text rendered as a PDF takes text marks too; another
+     * submission's rendering, or a temporary file beside it, does not.
+     */
+    public function test_text_marks_on_the_online_text_pdf(): void {
+        $this->resetAfterTest();
+        $s = $this->team_scenario();
+        $pdf = function (int $i, string $path = '/') use ($s): int {
+            $userid = (int) $s->students[$i]->id;
+            $submission = $s->assign->get_group_submission($userid, 0, true);
+            return (int) get_file_storage()->create_file_from_string([
+                'contextid' => $s->context->id, 'component' => 'local_unifiedgrader',
+                'filearea' => 'onlinetextpdf', 'itemid' => (int) $submission->id,
+                'filepath' => $path, 'filename' => 'onlinetext.pdf',
+            ], '%PDF-1.4 the online text')->get_id();
+        };
+        $mark = fn (int $fileid) => save_text_comment::execute(
+            (int) $s->cm->id, (int) $s->students[1]->id, -1, 'file', $fileid,
+            0, 12, 'Grace alone.', 1, '', 1, 'tick',
+        );
+
+        $this->assertGreaterThan(0, $mark($pdf(0))['id']);
+
+        foreach ([$pdf(3), $pdf(0, '/tmp/')] as $fileid) {
+            try {
+                $mark($fileid);
+                $this->fail('A mark on a file outside the submission was saved.');
+            } catch (\moodle_exception $e) {
+                $this->assertSame('segcomment_badsource', $e->errorcode);
+            }
+        }
+    }
+
+    /**
      * Every member's export holds the team's marks; one member's deletion
      * request leaves them for the others.
      */

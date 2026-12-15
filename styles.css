@@ -484,6 +484,33 @@
     user-select: text;
 }
 
+/* Spans sit above the end block below, which would otherwise cover them. */
+[data-region="pdf-text-layer"] > span {
+    z-index: 1;
+}
+
+/* The empty block that ends each page's text layer. While a drag-selection
+   runs it covers the layer, so the gaps between words stay inside the page
+   instead of stretching the selection across the whole document. */
+[data-region="pdf-text-layer"] .local-unifiedgrader-pdf-textend {
+    display: block;
+    position: absolute;
+    top: 100%;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 0;
+    cursor: default;
+    pointer-events: none;
+    -webkit-user-select: none;
+    user-select: none;
+}
+
+[data-region="pdf-text-layer"].text-selectable.local-unifiedgrader-pdf-selecting .local-unifiedgrader-pdf-textend {
+    top: 0;
+    pointer-events: auto;
+}
+
 [data-region="pdf-text-layer"] ::selection {
     background: rgba(0, 0, 255, 0.25);
     mix-blend-mode: multiply;

@@ -62,6 +62,12 @@ const OBSERVER_ROOT_MARGIN = '300px 0px';
 /** @type {string} Class of a page marked when its words could not be found. */
 const PAGE_MARK_CLASS = 'local-unifiedgrader-api-page';
 
+/** @type {string} Class of the empty block that ends each page's text layer. */
+const TEXT_END_CLASS = 'local-unifiedgrader-pdf-textend';
+
+/** @type {string} Class of a text layer while a drag-selection runs in it. */
+const TEXT_SELECTING_CLASS = 'local-unifiedgrader-pdf-selecting';
+
 export default class PdfViewer extends BaseComponent {
 
     /**
@@ -293,6 +299,7 @@ export default class PdfViewer extends BaseComponent {
             }
         };
         document.addEventListener('unifiedgrader:pdftextselect', this._onSegTextSelect);
+        this._bindTextSelectionGuard();
 
         // seg_comments reserves margin width beside each page for its comment
         // column. In fit-to-width mode, re-fit so page + column fit the pane
@@ -820,6 +827,14 @@ export default class PdfViewer extends BaseComponent {
         linkLayerDiv.style.height = h + 'px';
         linkLayerDiv.style.zIndex = '5';
         linkLayerDiv.style.pointerEvents = 'none';
+
+        // A drag that starts on text marks its layer as selecting (see
+        // _bindTextSelectionGuard), so the gaps between words stay inside it.
+        textLayerDiv.addEventListener('mousedown', () => {
+            if (textLayerDiv.classList.contains('text-selectable')) {
+                textLayerDiv.classList.add(TEXT_SELECTING_CLASS);
+            }
+        });
 
         canvasWrapper.appendChild(pdfCanvas);
         canvasWrapper.appendChild(textLayerDiv);
@@ -1766,6 +1781,7 @@ export default class PdfViewer extends BaseComponent {
                 viewport: viewport,
             });
             await slot.textLayerObj.render();
+            slot.textLayerDiv.appendChild(this._textLayerEnd(slot.textLayerDiv));
 
             const spans = slot.textLayerDiv.querySelectorAll('span');
             spans.forEach((span) => {
@@ -1922,6 +1938,88 @@ export default class PdfViewer extends BaseComponent {
         } else {
             wrapper.insertBefore(textLayerDiv, canvasContainer);
         }
+    }
+
+    /**
+     * The empty block at the end of a page's text layer, created on first use.
+     *
+     * @param {HTMLElement} textLayerDiv The page's text layer.
+     * @returns {HTMLElement}
+     */
+    _textLayerEnd(textLayerDiv) {
+        let end = textLayerDiv.querySelector(':scope > .' + TEXT_END_CLASS);
+        if (!end) {
+            end = document.createElement('div');
+            end.className = TEXT_END_CLASS;
+        }
+        return end;
+    }
+
+    /**
+     * Keep a drag-selection on the page it started on.
+     *
+     * The text layer is a scatter of absolutely positioned spans. Dragging
+     * across a gap between them used to land on whatever sat under the layer,
+     * and the browser stretched the selection to the matching point of the
+     * whole document: the selection jumped page-wide and the mark failed. Same
+     * remedy as PDF.js's own viewer: while selecting, an empty unselectable
+     * block covers the layer so gaps stay inside it, and in WebKit and Blink
+     * that block is moved next to the selection's moving end, so the selection
+     * stops at the last word reached instead of the end of the page.
+     */
+    _bindTextSelectionGuard() {
+        const layers = () => [...this._pageSlots.values()]
+            .map((slot) => slot.textLayerDiv).filter(Boolean);
+        const reset = (layer) => {
+            const end = layer.querySelector('.' + TEXT_END_CLASS);
+            if (end && end !== layer.lastElementChild) {
+                layer.appendChild(end);
+            }
+            layer.classList.remove(TEXT_SELECTING_CLASS);
+        };
+        this._onTextSelectEnd = () => layers().forEach(reset);
+        // Firefox already keeps a selection sane in gaps; moving the block there
+        // makes it worse (PDF.js skips this step for Firefox as well).
+        const isFirefox = typeof CSS !== 'undefined' && CSS.supports('-moz-appearance', 'none');
+        let prevRange = null;
+        this._onTextSelectChange = () => {
+            const sel = document.getSelection();
+            if (!sel || sel.rangeCount === 0) {
+                this._onTextSelectEnd();
+                prevRange = null;
+                return;
+            }
+            const range = sel.getRangeAt(0);
+            layers().forEach((layer) => {
+                if (!range.intersectsNode(layer)) {
+                    reset(layer);
+                }
+            });
+            if (isFirefox) {
+                return;
+            }
+            // Which end of the selection moved: put the block just past it.
+            const modifyStart = prevRange
+                && (range.compareBoundaryPoints(Range.END_TO_END, prevRange) === 0
+                    || range.compareBoundaryPoints(Range.START_TO_END, prevRange) === 0);
+            let anchor = modifyStart ? range.startContainer : range.endContainer;
+            if (anchor.nodeType === Node.TEXT_NODE) {
+                anchor = anchor.parentNode;
+            }
+            const layer = anchor.parentElement;
+            if (layer && layer.classList.contains(TEXT_SELECTING_CLASS)
+                    && layer.dataset.region === 'pdf-text-layer') {
+                const end = this._textLayerEnd(layer);
+                const before = modifyStart ? anchor : anchor.nextSibling;
+                if (end !== before && end.nextSibling !== before) {
+                    layer.insertBefore(end, before);
+                }
+            }
+            prevRange = range.cloneRange();
+        };
+        document.addEventListener('pointerup', this._onTextSelectEnd);
+        window.addEventListener('blur', this._onTextSelectEnd);
+        document.addEventListener('selectionchange', this._onTextSelectChange);
     }
 
     // ──────────────────────────────────────────────
@@ -2895,6 +2993,13 @@ export default class PdfViewer extends BaseComponent {
         if (this._onSegTextSelect) {
             document.removeEventListener('unifiedgrader:pdftextselect', this._onSegTextSelect);
             this._onSegTextSelect = null;
+        }
+        if (this._onTextSelectEnd) {
+            document.removeEventListener('pointerup', this._onTextSelectEnd);
+            window.removeEventListener('blur', this._onTextSelectEnd);
+            document.removeEventListener('selectionchange', this._onTextSelectChange);
+            this._onTextSelectEnd = null;
+            this._onTextSelectChange = null;
         }
         if (this._onMarginReserve) {
             document.removeEventListener('unifiedgrader:pdfmarginreserve', this._onMarginReserve);

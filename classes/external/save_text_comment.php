@@ -230,7 +230,8 @@ class save_text_comment extends external_api {
     }
 
     /**
-     * Whether a file id is a real file in this student's submission file area.
+     * Whether a file id is a real file in this student's submission: an uploaded
+     * file, or the online text rendered as a PDF.
      *
      * Binds a PDF text-layer mark to a genuine submission file (the original
      * submission file's {files}.id — convertible files keep that id even when
@@ -247,12 +248,16 @@ class save_text_comment extends external_api {
             return false;
         }
         $file = get_file_storage()->get_file_by_id($fileid);
-        return $file
-            && !$file->is_directory()
-            && (int) $file->get_contextid() === $contextid
-            && $file->get_component() === 'assignsubmission_file'
-            && $file->get_filearea() === 'submission_files'
-            && (int) $file->get_itemid() === $submissionid;
+        if (!$file || $file->is_directory()
+                || (int) $file->get_contextid() !== $contextid
+                || (int) $file->get_itemid() !== $submissionid) {
+            return false;
+        }
+        $area = $file->get_component() . '/' . $file->get_filearea();
+        // An uploaded file, or the online text rendered as a PDF (with "Render
+        // online text as PDF" on), which this plugin keeps per submission.
+        return $area === 'assignsubmission_file/submission_files'
+            || ($area === 'local_unifiedgrader/onlinetextpdf' && $file->get_filepath() === '/');
     }
 
     /**
