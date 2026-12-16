@@ -1,5 +1,21 @@
 # Changelog
 
+## v3.2.3 (2026121501)
+
+### Changed: a quiz's grade with more than one attempt
+
+- Under the grade, "This attempt" shows the mark of the attempt on screen, and a second line the attempt(s) the quiz grade comes from: the highest, the average, the first or the last, as the quiz is set. Both follow the marks as they are entered.
+- A quiz grade is no longer shown as "Overridden". The grade field is read-only for quizzes, as a typed grade was never saved; it changes when the questions are marked.
+
+### Fixed: marking an earlier quiz attempt
+
+- Saving a mark on an earlier attempt no longer switches the grader to the latest attempt.
+
+### Fixed: quiz marks kept out of the gradebook by a penalty (Moodle 5.1 and 5.2)
+
+- After a word count or other penalty on a quiz, new marks, new attempts and regrades now reach the gradebook, less the penalty. Before, the penalty pinned the gradebook cell with an override and the grade stayed as it was.
+- A grade a teacher typed into the gradebook is no longer replaced when a penalty is saved.
+
 ## v3.2.2 (2026121500)
 
 ### Fixed: selecting PDF text to mark

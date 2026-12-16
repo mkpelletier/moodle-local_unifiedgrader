@@ -83,6 +83,8 @@ class observer {
                     penalty\service::resync((int) $cm->id, (int) $event->relateduserid, false);
                 }
             }
+        } else if (!penalty\compat::unified()) {
+            penalty\service::reapply_pre53_quiz_deduction($event->get_grade(), (int) $event->relateduserid);
         }
 
         if ($seal) {

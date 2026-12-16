@@ -410,9 +410,14 @@ export default class {
             stateManager.state.grade.feedbackdraft = feedbackDraft.feedbackhtml;
             stateManager.state.participants = participants;
 
-            // Detect if a reopen occurred: the latest submission's attempt number
-            // is now higher than the attempt we just graded.
-            if (latestSubmission && latestSubmission.attemptnumber > currentAttempt) {
+            // Detect if a reopen occurred: the save was on the latest attempt and
+            // the latest attempt is now a newer one. Compared with the latest
+            // attempt known before the save, not the one on screen: a teacher
+            // marking an earlier attempt must stay on it.
+            const knownLatest = Math.max(currentAttempt,
+                ...this._attemptNumbers(stateManager.state.submission?.attempts));
+            if (latestSubmission && currentAttempt === knownLatest
+                    && latestSubmission.attemptnumber > knownLatest) {
                 // A new attempt was created (e.g. "reopen until pass").
                 // Update submission state to the new attempt so the UI reflects
                 // the current reality and subsequent saves target the correct attempt.
@@ -467,6 +472,20 @@ export default class {
             stateManager.state.ui.saving = false;
             stateManager.setReadOnly(true);
         }
+    }
+
+    /**
+     * The attempt numbers in a submission's attempt list.
+     *
+     * @param {Map|Array|undefined} attempts The list, a StateMap or an array.
+     * @return {number[]}
+     */
+    _attemptNumbers(attempts) {
+        if (!attempts) {
+            return [];
+        }
+        const list = typeof attempts.values === 'function' ? [...attempts.values()] : attempts;
+        return Array.isArray(list) ? list.map((a) => parseInt(a.attemptnumber, 10)).filter(isFinite) : [];
     }
 
     /**

@@ -109,6 +109,21 @@ class get_grade_data extends external_api {
             'timegraded' => new external_value(PARAM_INT, 'Time graded'),
             'grader' => new external_value(PARAM_INT, 'Grader user ID'),
             'latepenaltypct' => new external_value(PARAM_INT, 'Quiz late penalty percentage from duedate plugin', VALUE_OPTIONAL),
+            'grademethod' => new external_value(
+                PARAM_INT,
+                'Quiz: how attempts make the grade (1 highest, 2 average, 3 first, 4 last)',
+                VALUE_OPTIONAL,
+            ),
+            'attemptgrades' => new external_multiple_structure(new external_single_structure([
+                'attemptnumber' => new external_value(PARAM_INT, 'Attempt number'),
+                'grade' => new external_value(
+                    PARAM_FLOAT,
+                    'The attempt\'s mark on the quiz grade; null until fully marked',
+                    VALUE_DEFAULT,
+                    null,
+                    NULL_ALLOWED,
+                ),
+            ]), 'Quiz: each finished attempt\'s mark', VALUE_OPTIONAL),
             'team' => new external_single_structure([
                 'state' => new external_value(PARAM_ALPHA, 'team, or nogroup when the student is not in exactly one group'),
                 'name' => new external_value(PARAM_TEXT, 'Team name; empty under blind marking'),

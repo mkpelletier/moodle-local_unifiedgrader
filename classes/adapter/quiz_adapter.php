@@ -547,7 +547,7 @@ class quiz_adapter extends base_adapter {
         // and reaches the client with the others instead.
         $latepenaltypct = compat::unified() ? null : $this->get_duedate_late_penalty_pct($userid);
 
-        return [
+        $data = [
             'grade' => $hasgrade ? (float) $quizgrade->grade : null,
             'feedback' => format_text($feedbacktext, $feedbackformat, ['context' => $this->context]),
             'feedbackformat' => $feedbackformat,
@@ -557,6 +557,35 @@ class quiz_adapter extends base_adapter {
             'grader' => $qfb ? (int) $qfb->grader : 0,
             'latepenaltypct' => $latepenaltypct,
         ];
+
+        // With more than one attempt the quiz grade is the grading method's
+        // pick (highest, average, first or last), not the attempt on screen:
+        // the panel shows both, so it sends each attempt's own mark.
+        if ((int) $this->quiz->grade > 0) {
+            $data['grademethod'] = (int) $this->quiz->grademethod;
+            $data['attemptgrades'] = $this->get_attempt_grades($userid);
+        }
+        return $data;
+    }
+
+    /**
+     * Each finished attempt's mark, on the quiz's grade scale.
+     *
+     * @param int $userid The user ID.
+     * @return array List of ['attemptnumber' => int, 'grade' => ?float]; grade is null
+     *               while a question in the attempt still needs marking.
+     */
+    private function get_attempt_grades(int $userid): array {
+        $result = [];
+        foreach (quiz_get_user_attempts($this->quiz->id, $userid, 'finished') as $attempt) {
+            $result[] = [
+                'attemptnumber' => (int) $attempt->attempt,
+                'grade' => $attempt->sumgrades === null
+                    ? null
+                    : (float) quiz_rescale_grade($attempt->sumgrades, $this->quiz, false),
+            ];
+        }
+        return $result;
     }
 
     /**
@@ -596,6 +625,21 @@ class quiz_adapter extends base_adapter {
         ) {
             // Per-question manual grading.
             $this->save_manual_question_grades($attempt, $advancedgradingdata['questions']);
+
+            // Before Moodle 5.3, take this plugin's penalties off the new total.
+            // The user_graded observer does this whenever the quiz's push changes
+            // the cell; this also covers a cell pinned before 3.2.3, which the
+            // quiz could not change and so raised no event.
+            if (!compat::unified() && (float) $this->quiz->grade > 0) {
+                $deduction = \local_unifiedgrader\penalty_manager::get_total_deduction(
+                    (int) $this->cm->id,
+                    $userid,
+                    (float) $this->quiz->grade,
+                );
+                if ($deduction > 0) {
+                    $this->sync_gradebook_penalty($userid);
+                }
+            }
         }
 
         // Resolve attempt number for per-attempt feedback storage.
@@ -2332,6 +2376,14 @@ class quiz_adapter extends base_adapter {
             }
         }
 
+        // Before Moodle 5.3: the gradebook has no separate deduction, so the
+        // raw grade carries it. Push the engine's total less this plugin's
+        // penalties (the late penalty belongs to quizaccess_duedate here, and
+        // its own user_graded observer takes it off this figure and pins the
+        // cell). This plugin does not pin the cell itself: a pinned cell would
+        // keep every later mark from the quiz out of the gradebook, and raise no
+        // event to say so. Instead, when the quiz puts its own total back, the
+        // user_graded observer calls this again (see reapply_pre53_deduction()).
         $deduction = \local_unifiedgrader\penalty_manager::get_total_deduction(
             (int) $this->cm->id,
             $userid,
@@ -2344,19 +2396,20 @@ class quiz_adapter extends base_adapter {
             ? \grade_grade::fetch(['itemid' => $gradeitem->id, 'userid' => $userid])
             : null;
 
-        // A locked grade is an administrative decision, not ours to undo.
+        // A locked grade is an administrative decision, not ours to undo, and a
+        // value a teacher typed into the gradebook is theirs; only a penalty pin
+        // (quizaccess_duedate's, or one this plugin set before 3.2.3) is lifted,
+        // or the write below is discarded.
         if ($before && !empty($before->locked)) {
             return;
         }
-
-        // 1. Lift the override, or the write below is discarded.
-        $waspinned = $before && !empty($before->overridden);
-        if ($waspinned) {
+        if ($before && $before->is_overridden()) {
+            if (!gradebook_writer::is_penalty_pin($before)) {
+                return;
+            }
             $before->set_overridden(false, false);
         }
 
-        // 2. Push. Any late-penalty observer sees user_graded and applies its
-        // own deduction on top of this figure, re-pinning as it does so.
         $quizrecord = clone $this->quiz;
         $quizrecord->cmidnumber = $this->cm->idnumber;
         quiz_grade_item_update($quizrecord, (object) [
@@ -2365,25 +2418,46 @@ class quiz_adapter extends base_adapter {
             'dategraded' => time(),
             'datesubmitted' => null,
         ]);
+    }
 
-        // 3. Make sure the cell ends up pinned whenever a deduction is in force.
-        // If a late-penalty rule handled step 2 it has already pinned the
-        // cell and this is a no-op; if there is no such rule, this is what
-        // stops the engine reclaiming the mark on its next recalculation.
-        if ($deduction <= 0 || !$gradeitem) {
+    /**
+     * Before Moodle 5.3: take this plugin's penalties off again after the quiz
+     * has pushed its own total over them.
+     *
+     * Called by the user_graded observer. Does nothing unless this plugin has
+     * a deduction for the student and the raw grade in the cell is not already
+     * the engine's total less it, so the events its own write raises, and
+     * quizaccess_duedate re-pinning the late penalty, stop here.
+     *
+     * @param int $userid The student.
+     * @param \grade_grade $grade The cell, as the event gives it.
+     */
+    public function reapply_pre53_deduction(int $userid, \grade_grade $grade): void {
+        global $DB;
+
+        $maxgrade = (float) $this->quiz->grade;
+        if ($maxgrade <= 0 || $grade->rawgrade === null) {
             return;
         }
-        $after = \grade_grade::fetch(['itemid' => $gradeitem->id, 'userid' => $userid]);
-        if ($after && empty($after->overridden) && $after->finalgrade !== null) {
-            // False, not null: update_final_grade() reads anything other than
-            // false as new feedback to store, so null erases whatever comment
-            // the marker left on the gradebook row.
-            $gradeitem->update_final_grade(
-                $userid,
-                (float) $after->finalgrade,
-                'local/unifiedgrader',
-                false,
-            );
+        $deduction = \local_unifiedgrader\penalty_manager::get_total_deduction(
+            (int) $this->cm->id,
+            $userid,
+            $maxgrade,
+        );
+        if ($deduction <= 0) {
+            return;
         }
+        $enginegrade = $DB->get_field('quiz_grades', 'grade', [
+            'quiz' => (int) $this->quiz->id,
+            'userid' => $userid,
+        ]);
+        if ($enginegrade === false || $enginegrade === null) {
+            return;
+        }
+        $expected = max(0, (float) $enginegrade - $deduction);
+        if (!grade_floats_different((float) $grade->rawgrade, $expected)) {
+            return;
+        }
+        $this->sync_gradebook_penalty($userid);
     }
 }

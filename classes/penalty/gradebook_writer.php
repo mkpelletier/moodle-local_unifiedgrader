@@ -124,6 +124,25 @@ class gradebook_writer {
     }
 
     /**
+     * Whether an overridden cell holds a penalty rather than a teacher's own value.
+     *
+     * A penalty pin was set by quizaccess_duedate or by this plugin, as told by
+     * the grade history or by quizaccess_duedate's feedback text; see
+     * release_legacy_pin(). Before Moodle 5.3 the quiz penalty path lifts only
+     * these, so a value a teacher typed into the gradebook stays, as on 5.3.
+     *
+     * @param \grade_grade $grade A grade.
+     * @return bool False for a cell that is not overridden.
+     */
+    public static function is_penalty_pin(\grade_grade $grade): bool {
+        if (!$grade->is_overridden()) {
+            return false;
+        }
+        return self::is_legacy_penalty_feedback((string) $grade->feedback)
+            || in_array(self::pin_source($grade), self::LEGACY_PIN_SOURCES, true);
+    }
+
+    /**
      * Lift an override that only existed to hold a pre-5.3 late penalty.
      *
      * A cell counts as such a pin when either:
@@ -148,10 +167,10 @@ class gradebook_writer {
      * @return bool True if the override was lifted.
      */
     private static function release_legacy_pin(\grade_grade $grade): bool {
-        $autofeedback = self::is_legacy_penalty_feedback((string) $grade->feedback);
-        if (!$autofeedback && !in_array(self::pin_source($grade), self::LEGACY_PIN_SOURCES, true)) {
+        if (!self::is_penalty_pin($grade)) {
             return false;
         }
+        $autofeedback = self::is_legacy_penalty_feedback((string) $grade->feedback);
 
         if ($autofeedback) {
             $grade->feedback = null;

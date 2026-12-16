@@ -48,6 +48,9 @@ export default class extends BaseComponent {
             GRADE_ERROR: '[data-region="grade-error"]',
             GRADE_OVERRIDE_INDICATOR: '[data-region="grade-override-indicator"]',
             GRADE_RUBRIC_VALUE: '[data-region="grade-rubric-value"]',
+            QUIZ_ATTEMPT_GRADES: '[data-region="quiz-attempt-grades"]',
+            QUIZ_ATTEMPT_THIS: '[data-region="quiz-attempt-this"]',
+            QUIZ_ATTEMPT_COUNTED: '[data-region="quiz-attempt-counted"]',
             GRADE_RESET_RUBRIC_BTN: '[data-action="grade-reset-rubric"]',
             MAX_GRADE: '[data-region="max-grade"]',
             SIMPLE_GRADE: '[data-region="simple-grade"]',
@@ -158,6 +161,8 @@ export default class extends BaseComponent {
         this._lastRubricGrade = null;
         this._guideBaseTotal = 0;
         this._quizBaseGrade = undefined;
+        /** @type {object|null} A quiz student's attempt marks, when there is more than one. */
+        this._quizAttempts = null;
         this._lastFocusedField = null;
         this._clibPopout = null;
         this._autoSaveTimer = null;
@@ -960,6 +965,7 @@ export default class extends BaseComponent {
                 ? 0
                 : parseFloat(state.grade.grade);
         }
+        this._quizAttempts = this._readQuizAttempts(state);
         this._renderAdvancedGrading(state, isFreshRender);
 
         const usescale = state.activity?.usescale || false;
@@ -1022,7 +1028,13 @@ export default class extends BaseComponent {
             // number under the teacher's cursor was not.
             const gradeInput = this.getElement(this.selectors.GRADE_INPUT);
             if (gradeInput && state.grade) {
+                const isQuiz = state.activity?.type === 'quiz';
                 let displayGrade = state.grade.grade;
+                // The quiz engine stores the grade unrounded (83.62574): show it
+                // at the gradebook's precision, as the computed totals are.
+                if (isQuiz && displayGrade !== null) {
+                    displayGrade = this._roundToGradePrecision(parseFloat(displayGrade));
+                }
                 const storesRawGrade = ['forum', 'assign', 'quiz', 'bigbluebuttonbn']
                     .includes(state.activity?.type);
                 if (displayGrade !== null && !storesRawGrade) {
@@ -1073,7 +1085,10 @@ export default class extends BaseComponent {
                     // would compute, this is a returning teacher's prior
                     // override — restore the locked state and surface the
                     // indicator badge so the discrepancy is visible.
+                    // A quiz grade cannot be overridden here: it comes from the
+                    // question marks, combined over attempts by the quiz.
                     if (this._gradingDefinition && this._lastRubricGrade !== null
+                            && !isQuiz
                             && displayGrade !== null
                             && Math.abs(parseFloat(displayGrade) - this._lastRubricGrade) > 0.005) {
                         this._gradeManuallyOverridden = true;
@@ -1085,7 +1100,13 @@ export default class extends BaseComponent {
                 // make the grade input readonly so teachers must use the rubric/guide.
                 const hasAdvancedGrading = this._gradingDefinition !== null;
                 const allowOverride = state.ui?.allowmanualgradeoverride !== false;
-                gradeInput.readOnly = hasAdvancedGrading && !allowOverride;
+                // A quiz grade is a readout: quiz_adapter::save_grade ignores a
+                // typed value, so the field must not take one.
+                gradeInput.readOnly = (hasAdvancedGrading && !allowOverride) || isQuiz;
+                this._setQuizGradeTitle(gradeInput, isQuiz);
+                if (isQuiz) {
+                    this._renderQuizAttemptGrades();
+                }
             }
         }
 
@@ -2840,7 +2861,7 @@ export default class extends BaseComponent {
             const rubricGrade = this._computeRubricGrade(total, maxTotal, gradeInput);
             this._lastRubricGrade = rubricGrade;
             if (!this._gradeManuallyOverridden) {
-                gradeInput.value = String(rubricGrade);
+                gradeInput.value = String(this._quizGradeFrom(rubricGrade));
             }
             this._updateOverrideIndicator(rubricGrade);
         }
@@ -3351,7 +3372,7 @@ export default class extends BaseComponent {
             const rubricGrade = this._computeRubricGrade(total, maxTotal, gradeInput);
             this._lastRubricGrade = rubricGrade;
             if (!this._gradeManuallyOverridden) {
-                gradeInput.value = String(rubricGrade);
+                gradeInput.value = String(this._quizGradeFrom(rubricGrade));
             }
             this._updateOverrideIndicator(rubricGrade);
         }
@@ -3544,8 +3565,14 @@ export default class extends BaseComponent {
             return;
         }
         // No rubric / guide active → no override concept; always hidden.
-        if (!this._gradingDefinition) {
+        // A quiz grade is never overridden here; with several attempts the
+        // panel shows this attempt's mark and the quiz grade's source instead.
+        if (!this._gradingDefinition || this.reactive.state.activity?.type === 'quiz') {
             indicator.classList.add('d-none');
+            indicator.classList.remove('d-flex');
+            if (this.reactive.state.activity?.type === 'quiz') {
+                this._renderQuizAttemptGrades(rubricGrade);
+            }
             return;
         }
         const current = parseFloat(gradeInput.value);
@@ -3565,6 +3592,151 @@ export default class extends BaseComponent {
             indicator.classList.add('d-none');
             indicator.classList.remove('d-flex');
         }
+    }
+
+    /**
+     * Read a quiz student's attempt marks from the grade data.
+     *
+     * @param {object} state Current state.
+     * @return {object|null} {method, current, grades: [{attemptnumber, grade}]}, or null
+     *                       unless this is a quiz with more than one finished attempt.
+     */
+    _readQuizAttempts(state) {
+        if (state.activity?.type !== 'quiz' || !state.grade?.attemptgrades) {
+            return null;
+        }
+        const raw = state.grade.attemptgrades;
+        const list = typeof raw.values === 'function' ? [...raw.values()] : [...raw];
+        const grades = list.map((a) => ({
+            attemptnumber: parseInt(a.attemptnumber, 10),
+            grade: a.grade === null || a.grade === undefined ? null : parseFloat(a.grade),
+        })).sort((a, b) => a.attemptnumber - b.attemptnumber);
+        if (grades.length < 2) {
+            return null;
+        }
+        return {
+            method: parseInt(state.grade.grademethod, 10) || 1,
+            current: parseInt(state.submission?.attemptnumber, 10),
+            grades,
+        };
+    }
+
+    /**
+     * Combine the attempt marks the way the quiz does, with the attempt on
+     * screen at the given mark (mod_quiz grade_calculator rules).
+     *
+     * @param {number|null} thisGrade The attempt on screen's mark.
+     * @return {{grade: number|null, attemptnumber: number|null, count: number}}
+     */
+    _combineQuizAttempts(thisGrade) {
+        const info = this._quizAttempts;
+        const marks = info.grades.map((a) => ({
+            attemptnumber: a.attemptnumber,
+            grade: a.attemptnumber === info.current ? thisGrade : a.grade,
+        }));
+        const graded = marks.filter((m) => m.grade !== null && isFinite(m.grade));
+        switch (info.method) {
+            case 2: { // Average of the marked attempts.
+                if (!graded.length) {
+                    return {grade: null, attemptnumber: null, count: 0};
+                }
+                const sum = graded.reduce((t, m) => t + m.grade, 0);
+                return {grade: sum / graded.length, attemptnumber: null, count: graded.length};
+            }
+            case 3: // First attempt.
+                return {...marks[0], count: 1};
+            case 4: // Last attempt.
+                return {...marks[marks.length - 1], count: 1};
+            default: { // Highest; the earliest attempt wins a tie, as in mod_quiz.
+                let best = null;
+                graded.forEach((m) => {
+                    if (best === null || m.grade > best.grade) {
+                        best = m;
+                    }
+                });
+                return best ? {...best, count: 1} : {grade: null, attemptnumber: null, count: 0};
+            }
+        }
+    }
+
+    /**
+     * The grade box's value for a computed mark: the mark itself, except on a
+     * quiz with several attempts, where it is the quiz grade they make.
+     *
+     * @param {number} attemptGrade The attempt on screen's computed mark.
+     * @return {number|string}
+     */
+    _quizGradeFrom(attemptGrade) {
+        if (!this._quizAttempts) {
+            return attemptGrade;
+        }
+        const combined = this._combineQuizAttempts(attemptGrade);
+        return combined.grade === null ? '' : this._roundToGradePrecision(combined.grade);
+    }
+
+    /**
+     * Show the attempt on screen's mark and where the quiz grade comes from.
+     * Hidden unless the student has more than one finished attempt.
+     *
+     * @param {number} [thisGrade] The attempt's live mark; defaults to the
+     *                             marking guide's last total, else the saved mark.
+     */
+    async _renderQuizAttemptGrades(thisGrade) {
+        const region = this.getElement(this.selectors.QUIZ_ATTEMPT_GRADES);
+        if (!region) {
+            return;
+        }
+        const info = this._quizAttempts;
+        if (!info) {
+            region.classList.add('d-none');
+            return;
+        }
+        if (thisGrade === undefined) {
+            const saved = info.grades.find((a) => a.attemptnumber === info.current);
+            thisGrade = this._gradingDefinition && this._lastRubricGrade !== null
+                && this._lastRubricGrade !== undefined
+                ? this._lastRubricGrade
+                : (saved ? saved.grade : null);
+        }
+        const fmt = (g) => (g === null || !isFinite(g) ? '—' : String(this._roundToGradePrecision(g)));
+        const combined = this._combineQuizAttempts(thisGrade);
+        const keys = {1: 'quiz_attempt_highest', 2: 'quiz_attempt_average', 3: 'quiz_attempt_first', 4: 'quiz_attempt_last'};
+        const token = (this._quizAttemptToken = (this._quizAttemptToken || 0) + 1);
+        const [thisText, countedText] = await getStrings([
+            {key: 'quiz_attempt_this', component: 'local_unifiedgrader', param: fmt(thisGrade)},
+            {
+                key: keys[info.method] || keys[1],
+                component: 'local_unifiedgrader',
+                param: {
+                    grade: fmt(combined.grade),
+                    attempt: combined.attemptnumber ?? '—',
+                    count: combined.count,
+                },
+            },
+        ]);
+        if (token !== this._quizAttemptToken) {
+            return; // A newer render has started.
+        }
+        this.getElement(this.selectors.QUIZ_ATTEMPT_THIS).textContent = thisText;
+        this.getElement(this.selectors.QUIZ_ATTEMPT_COUNTED).textContent = countedText;
+        region.classList.remove('d-none');
+    }
+
+    /**
+     * Tell the teacher, on a quiz's read-only grade, how it is changed.
+     *
+     * @param {HTMLInputElement} gradeInput The grade input.
+     * @param {boolean} isQuiz Whether the activity is a quiz.
+     */
+    _setQuizGradeTitle(gradeInput, isQuiz) {
+        if (!isQuiz) {
+            gradeInput.removeAttribute('title');
+            return;
+        }
+        getString('quiz_grade_readonly', 'local_unifiedgrader').then((s) => {
+            gradeInput.title = s;
+            return s;
+        }).catch(() => null);
     }
 
     /**

@@ -149,6 +149,15 @@
                                 <i class="fa fa-undo me-1"></i>{{#str}} grade_reset_rubric, local_unifiedgrader {{/str}}
                             </button>
                         </div>
+                        {{! Quiz with more than one attempt: the attempt on
+                            screen's own mark, and the attempt(s) the quiz
+                            grade comes from. Filled by JS. }}
+                        <div data-region="quiz-attempt-grades"
+                             class="d-none small mt-1"
+                             title="{{#str}} quiz_attempt_grades_help, local_unifiedgrader {{/str}}">
+                            <div data-region="quiz-attempt-this" class="fw-semibold"></div>
+                            <div data-region="quiz-attempt-counted" class="text-muted"></div>
+                        </div>
                     </div>
 
                     {{! Scale grading: dropdown selector (hidden by default) }}

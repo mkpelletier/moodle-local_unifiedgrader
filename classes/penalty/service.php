@@ -104,6 +104,45 @@ class service {
     }
 
     /**
+     * Before Moodle 5.3: put this plugin's quiz penalties back after the quiz
+     * has pushed its own total to the gradebook.
+     *
+     * Called from the user_graded observer. Quizzes only: before 5.3 the other
+     * activity types keep the deduction by other means (see their adapters).
+     *
+     * @param \grade_grade $grade The cell the event is about.
+     * @param int $userid The student.
+     */
+    public static function reapply_pre53_quiz_deduction(\grade_grade $grade, int $userid): void {
+        global $CFG;
+
+        if (compat::unified() || self::$syncing || $userid <= 0) {
+            return;
+        }
+        require_once($CFG->libdir . '/gradelib.php');
+        $gradeitem = \grade_item::fetch(['id' => $grade->itemid]);
+        if (
+            !$gradeitem || $gradeitem->itemtype !== 'mod' || $gradeitem->itemmodule !== 'quiz'
+                || (int) $gradeitem->itemnumber !== 0 || !adapter_factory::is_supported('quiz')
+        ) {
+            return;
+        }
+        $cm = get_coursemodule_from_instance('quiz', $gradeitem->iteminstance, $gradeitem->courseid, false, IGNORE_MISSING);
+        if (!$cm) {
+            return;
+        }
+
+        self::$syncing = true;
+        try {
+            /** @var \local_unifiedgrader\adapter\quiz_adapter $adapter */
+            $adapter = adapter_factory::create((int) $cm->id);
+            $adapter->reapply_pre53_deduction($userid, $grade);
+        } finally {
+            self::$syncing = false;
+        }
+    }
+
+    /**
      * Recalculate penalties for many students of an activity, in the background.
      *
      * Used when something changes for a whole activity or a group: a due date,

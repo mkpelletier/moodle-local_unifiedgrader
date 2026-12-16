@@ -577,11 +577,12 @@ final class penalty_matrix_test extends \advanced_testcase {
     }
 
     /**
-     * A quiz penalty pins the cell, or the engine takes the mark back.
+     * A quiz penalty survives the engine pushing its total, without a pin.
      *
-     * Without an override the next recalculation - a new attempt, a regrade, an
-     * edit to the question marks - restores the engine total and the deduction
-     * disappears silently.
+     * The next recalculation - a new attempt, a regrade, an edit to the question
+     * marks - restores the engine total; the user_graded observer then takes the
+     * deduction off again. The cell is not pinned: a pin kept every later mark
+     * from the quiz out of the gradebook (3.2.3).
      */
     public function test_quiz_manual_penalty_survives_an_engine_recalculation(): void {
         $this->skip_on_moodle_53();
@@ -593,7 +594,7 @@ final class penalty_matrix_test extends \advanced_testcase {
         $this->set_quiz_engine_grade($s, 8.0);
         save_penalty::execute($s->cm->id, $s->student->id, 'wordcount', '', 20);
 
-        $this->assertTrue($this->is_overridden($s), 'A deducted quiz cell must be pinned.');
+        $this->assertFalse($this->is_overridden($s), 'A deducted quiz cell is not pinned.');
 
         quiz_update_grades($s->activity, $s->student->id);
 
