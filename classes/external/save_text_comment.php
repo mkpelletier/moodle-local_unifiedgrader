@@ -248,9 +248,11 @@ class save_text_comment extends external_api {
             return false;
         }
         $file = get_file_storage()->get_file_by_id($fileid);
-        if (!$file || $file->is_directory()
-                || (int) $file->get_contextid() !== $contextid
-                || (int) $file->get_itemid() !== $submissionid) {
+        if (
+            !$file || $file->is_directory()
+            || (int) $file->get_contextid() !== $contextid
+            || (int) $file->get_itemid() !== $submissionid
+        ) {
             return false;
         }
         $area = $file->get_component() . '/' . $file->get_filearea();

@@ -321,8 +321,18 @@ final class team_marks_test extends \core_privacy\tests\provider_testcase {
             ], '%PDF-1.4 the online text')->get_id();
         };
         $mark = fn (int $fileid) => save_text_comment::execute(
-            (int) $s->cm->id, (int) $s->students[1]->id, -1, 'file', $fileid,
-            0, 12, 'Grace alone.', 1, '', 1, 'tick',
+            (int) $s->cm->id,
+            (int) $s->students[1]->id,
+            -1,
+            'file',
+            $fileid,
+            0,
+            12,
+            'Grace alone.',
+            1,
+            '',
+            1,
+            'tick',
         );
 
         $this->assertGreaterThan(0, $mark($pdf(0))['id']);
