@@ -1,5 +1,15 @@
 # Changelog
 
+## v3.2.4 (2026121800)
+
+### Fixed: dark mode
+
+- An essay or AI text answer is readable again in dark mode: its box is dark instead of white.
+- A question's feedback on an answer is dark in dark mode, tinted green, amber or red as the answer was right, partly right or wrong, even where a site's own styles make it light.
+- With the Simple format's dark mode, the "Make comment or override mark" link under a question is readable.
+- These also apply on a quiz's review pages, except in the Stream Deck format, which styles those itself.
+- Alerts in the grader have a dark background in dark mode, even where a site's own styles make them light.
+
 ## v3.2.3 (2026121501)
 
 ### Changed: a quiz's grade with more than one attempt

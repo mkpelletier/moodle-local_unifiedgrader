@@ -3294,6 +3294,137 @@ body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"] :is(
     color: #1d2125;
 }
 
+/* Questions, on every page that shows them (the grader, a quiz's review): their types and a site's own
+   styles paint some boxes light under the dark mode's light text.
+
+   The Stream Deck format themes a quiz's own pages itself, so these leave them to it.
+
+   An essay or AI text answer, read only, is painted white. */
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]) :is(
+    .que.essay .qtype_essay_response.readonly,
+    .que.aitext .qtype_aitext_response.readonly
+):not([data-streamdeck-mode] [id^="page-mod-quiz"] *) {
+    background-color: #1e293d;
+    color: #e8eaf0;
+}
+
+/* The Simple format darkens a question's feedback and comment boxes but leaves core's dark links in them,
+   such as the one to comment or override the mark. Boost's dark mode does this itself. */
+body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"]
+:is(.que :is(.outcome, .comment)) a {
+    color: #6cb2f5;
+}
+
+/* Alerts in the grader's pages: a site's own colours for them are often light and important, under light text.
+   The hues are the Simple format's. */
+/* stylelint-disable declaration-no-important */
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert) {
+    --bs-alert-bg: #1e293d;
+    --bs-alert-border-color: #2a3346;
+    --bs-alert-color: #e8eaf0;
+    background-color: var(--bs-alert-bg) !important;
+    border-color: var(--bs-alert-border-color) !important;
+    color: var(--bs-alert-color) !important;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert.alert-primary) {
+    --bs-alert-bg: #142943;
+    --bs-alert-border-color: #2a4a7a;
+    --bs-alert-color: #9accfa;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert.alert-secondary) {
+    --bs-alert-color: #c9d0de;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert.alert-success) {
+    --bs-alert-bg: #0f2e22;
+    --bs-alert-border-color: #1a4a37;
+    --bs-alert-color: #cdf2e2;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert.alert-danger) {
+    --bs-alert-bg: #3a1418;
+    --bs-alert-border-color: #5c2028;
+    --bs-alert-color: #fcd5d5;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert.alert-warning) {
+    --bs-alert-bg: #3a2e0f;
+    --bs-alert-border-color: #5c491a;
+    --bs-alert-color: #fbe6cf;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert.alert-info) {
+    --bs-alert-bg: #0f2c3a;
+    --bs-alert-border-color: #1a4a5c;
+    --bs-alert-color: #d3eefc;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert.alert-dark) {
+    --bs-alert-bg: #0f1420;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert) :is(a, .alert-link) {
+    color: inherit !important;
+    text-decoration: underline;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.path-local-unifiedgrader .alert) .btn-close {
+    filter: invert(1) brightness(1.4);
+}
+/* A question's feedback on an answer: question types paint it pale yellow, and a site's own styles
+   often white, green or pink, important. Tinted here as the answer was right, partly right or wrong. */
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.que) {
+    --ug-feedback-bg: #1e293d;
+    --ug-feedback-ink: #e8eaf0;
+}
+
+/* Set where the mark is, on the question or an answer, so feedback takes the nearest. */
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.que.correct, .que .correct) {
+    --ug-feedback-bg: #0f2e22;
+    --ug-feedback-ink: #cdf2e2;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.que.partiallycorrect, .que .partiallycorrect) {
+    --ug-feedback-bg: #3a2e0f;
+    --ug-feedback-ink: #fbe6cf;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.que.incorrect, .que .incorrect) {
+    --ug-feedback-bg: #3a1418;
+    --ug-feedback-ink: #fcd5d5;
+}
+
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.que .specificfeedback):not([data-streamdeck-mode] [id^="page-mod-quiz"] *) {
+    background: var(--ug-feedback-bg) !important;
+    border-color: var(--ug-feedback-bg) !important;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5);
+    color: var(--ug-feedback-ink) !important;
+}
+
+/* Some question types paint each element inside the feedback yellow as well. */
+:is([data-bs-theme="dark"], body.format-simple[data-simple-theme="dark"][data-simple-theme="dark"])
+:is(.que .specificfeedback):not([data-streamdeck-mode] [id^="page-mod-quiz"] *) * {
+    background: transparent !important;
+}
+/* stylelint-enable declaration-no-important */
+
 /* stylelint-enable indentation */
 
 /* The words to read aloud, above the recorder's buttons (see grader_api recordFeedback). */
