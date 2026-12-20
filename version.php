@@ -25,7 +25,7 @@
 defined('MOODLE_INTERNAL') || die();
 
 $plugin->component = 'local_unifiedgrader';
-$plugin->version   = 2026121800; // YYYYMMDDXX format.
-$plugin->release   = '3.2.4';
+$plugin->version   = 2026122000; // YYYYMMDDXX format.
+$plugin->release   = '3.2.5';
 $plugin->requires  = 2025100600; // Moodle 5.1+.
 $plugin->maturity  = MATURITY_STABLE;

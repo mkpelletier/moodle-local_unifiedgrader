@@ -1,5 +1,12 @@
 # Changelog
 
+## v3.2.5 (2026122000)
+
+### Fixed: text inserted into an older editor
+
+- Text that another plugin inserts into the feedback no longer causes an error
+  in editors with the older way of announcing a change.
+
 ## v3.2.4 (2026121800)
 
 ### Fixed: dark mode

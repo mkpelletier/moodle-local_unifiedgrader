@@ -325,7 +325,7 @@ export const insertFeedback = async(text, options = {mode: 'append'}) => {
         if (typeof editor.dispatch === 'function') {
             editor.dispatch('change');
         } else if (typeof editor.fire === 'function') {
-            editor.dispatch('change');
+            editor.fire('change');
         }
     } else {
         textarea.value = newContent;
