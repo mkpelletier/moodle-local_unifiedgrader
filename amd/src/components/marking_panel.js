@@ -1732,6 +1732,10 @@ export default class extends BaseComponent {
      * @param {object} args.state Current state.
      */
     _renderPenalties() {
+        // Tell other plugins, whoever changed them (grader API version 6).
+        this.element.closest('.local-unifiedgrader-container')?.dispatchEvent(
+            new CustomEvent('local_unifiedgrader:penaltieschanged'),
+        );
         const badgesEl = this.getElement(this.selectors.PENALTY_BADGES);
         if (!badgesEl) {
             return;

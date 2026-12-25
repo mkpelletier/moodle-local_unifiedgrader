@@ -150,6 +150,36 @@ final class team_grading_test extends \advanced_testcase {
     }
 
     /**
+     * A word count penalty goes to the whole team when asked, and is removed from the whole team; others do not.
+     */
+    public function test_word_count_penalty_applies_to_the_team(): void {
+        $this->resetAfterTest();
+        $s = $this->team_scenario();
+        $this->save($s, (int) $s->students[0]->id, true);
+        $cmid = (int) $s->cm->id;
+        $percentages = fn(): array => array_map(
+            fn(int $i): int => \local_unifiedgrader\penalty_manager::get_total_percentage($cmid, (int) $s->students[$i]->id),
+            [0, 1, 2, 3],
+        );
+
+        save_penalty::execute($cmid, (int) $s->students[1]->id, 'other', 'Conduct', 5, 0, true);
+        $this->assertSame([0, 5, 0, 0], $percentages(), 'Another penalty is about one person');
+
+        $saved = save_penalty::execute($cmid, (int) $s->students[0]->id, 'wordcount', '', 7, 0, true);
+        $this->assertSame([7, 12, 7, 0], $percentages());
+
+        // Again, with another percentage: it takes the place of the first.
+        save_penalty::execute($cmid, (int) $s->students[0]->id, 'wordcount', '', 9, 0, true);
+        $this->assertSame([9, 14, 9, 0], $percentages());
+
+        delete_penalty::execute($cmid, $saved['penaltyid'], true);
+        $this->assertSame([0, 5, 0, 0], $percentages());
+
+        save_penalty::execute($cmid, (int) $s->students[2]->id, 'wordcount', '', 7);
+        $this->assertSame([0, 5, 7, 0], $percentages(), 'Without the switch, the one student');
+    }
+
+    /**
      * With the switch off, only the student on screen is graded, as before.
      */
     public function test_without_applytogroup_only_the_student_is_saved(): void {

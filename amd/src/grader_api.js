@@ -22,6 +22,7 @@
  *    the layout, panel modes, showInPreview and the criteria functions below. 4 added
  *    getCriterionValues, the criterionchanged event, fillCriterion's edited option and the bar under a
  *    panel in 'fill' mode. 5 added createRichTextEditor's feedback option, canRecordFeedback and recordFeedback.
+ *    6 added getPenalties, applyPenalty and the penaltieschanged event.
  *  - insertFeedback(text, {mode, heading, expect}): put plain text into the feedback editor, unsaved.
  *  - getCurrentStudent(): {cmid, userid, attemptid, attemptnumber} of the student on screen (attemptnumber: version 3).
  *  - getLayout(), setLayout(layout), onLayoutChange(callback): 'both', 'preview' or 'grade'.
@@ -35,10 +36,12 @@
  *    field (version 4); for the overall feedback, with its files (version 5).
  *  - canRecordFeedback(), recordFeedback({script, expect}): open the site's audio recorder for the overall
  *    feedback, with the words to read beside it (version 5).
+ *  - getPenalties(): the penalties of the student on screen (version 6).
+ *  - applyPenalty({category, percentage, label, expect}): give the student a penalty, saved at once (version 6).
  *  - hasUnreviewedSuggestions(): whether a criterion filled with a note is still unchanged and unsaved.
  *    Before moving to another student or attempt, the grader asks the teacher while one is.
  *
- * Nothing here saves. A teacher saves with the grader's own Save button, and the
+ * Nothing here saves, but for applyPenalty(). A teacher saves with the grader's own Save button, and the
  * grader's own rules for saving (when focus leaves the marking guide, or before
  * moving to another student) apply to what a plugin filled as to what was typed,
  * except that moving on with unreviewed suggestions asks first.
@@ -60,7 +63,7 @@ const FEEDBACK_EDITOR_WRAPPER = '[data-region="feedback-editor-wrapper"]';
 const EDIT_FEEDBACK_BTN = '[data-action="edit-feedback"]';
 
 /** @type {number} The version of this API. */
-export const API_VERSION = 5;
+export const API_VERSION = 6;
 
 /** @type {object|null} The grader's reactive instance, set by registerGrader(). */
 let reactive = null;
@@ -558,6 +561,43 @@ export const createRichTextEditor = async(textarea, options = {}) => {
     } catch (e) {
         return null;
     }
+};
+
+/**
+ * The penalties of the student on screen (version 6).
+ *
+ * Whenever they change, whoever changed them, the grader's container gets a local_unifiedgrader:penaltieschanged event.
+ *
+ * @return {Array<{id: number, category: string, label: string, percentage: number}>} category is 'late', 'wordcount' or
+ *     'other'; percentage is of the maximum mark.
+ */
+export const getPenalties = () => [...(reactive?.state?.penalties?.values() ?? [])].map(
+    ({id, category, label, percentage}) => ({id, category, label, percentage})
+);
+
+/**
+ * Give the student on screen a penalty, as the Penalties button does (version 6). Unlike the rest of this API it saves,
+ * at once, so call it only when the teacher clicks a button that says so.
+ *
+ * A word count penalty takes the place of the one there is, and goes to the whole team while marking applies to the team.
+ *
+ * @param {object} options Options.
+ * @param {string} options.category 'wordcount' or 'other'.
+ * @param {number} options.percentage A whole number from 1 to 100, of the maximum mark.
+ * @param {string} [options.label] What an 'other' penalty is for, at most 15 characters.
+ * @param {object} [options.expect] The student it is for; nothing is saved when another is on screen.
+ * @return {Promise<boolean>} Whether it was saved.
+ */
+export const applyPenalty = async({category, percentage, label = '', expect} = {}) => {
+    const {cmid, userid} = getCurrentStudent();
+    const isValid = ['wordcount', 'other'].includes(category) && Number.isInteger(percentage)
+        && percentage >= 1 && percentage <= 100;
+    if (!isValid || !userid || !isExpected(expect) || reactive.state.activity?.usescale) {
+        return false;
+    }
+    const outcome = {saved: false};
+    await reactive.dispatch('savePenalty', cmid, userid, category, label, percentage, outcome);
+    return outcome.saved;
 };
 
 /** @type {string[]} The audio buttons of the recorders an editor may have, the preferred one first. */

@@ -1,5 +1,19 @@
 # Changelog
 
+## v3.3.1 (2026122501)
+
+### Added: penalties for other plugins
+
+- Browser API version 6: `getPenalties()`, `applyPenalty()` and the event `local_unifiedgrader:penaltieschanged`. Teach Assist uses them to offer a word count penalty in one click (#27).
+
+### Changed: a word count penalty goes to the whole team
+
+- On a team assignment, while marking applies to the team, a word count penalty is given to every member, and removing it removes it from every member. Other penalties stay with the one student.
+
+### Fixed: penalties of the student before
+
+- Moving to another student while a penalty is being saved no longer shows that penalty on the new student.
+
 ## v3.3.0 (2026122500)
 
 ### Added: search the comment library as you type

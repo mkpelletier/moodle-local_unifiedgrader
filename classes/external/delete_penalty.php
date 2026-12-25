@@ -43,6 +43,12 @@ class delete_penalty extends external_api {
         return new external_function_parameters([
             'cmid' => new external_value(PARAM_INT, 'Course module ID (for capability check)'),
             'penaltyid' => new external_value(PARAM_INT, 'Penalty ID to delete'),
+            'applytogroup' => new external_value(
+                PARAM_BOOL,
+                'Delete a word count penalty for the whole team of a team assignment',
+                VALUE_DEFAULT,
+                false
+            ),
         ]);
     }
 
@@ -51,12 +57,14 @@ class delete_penalty extends external_api {
      *
      * @param int $cmid
      * @param int $penaltyid
+     * @param bool $applytogroup
      * @return array
      */
-    public static function execute(int $cmid, int $penaltyid): array {
+    public static function execute(int $cmid, int $penaltyid, bool $applytogroup = false): array {
         $params = self::validate_parameters(self::execute_parameters(), [
             'cmid' => $cmid,
             'penaltyid' => $penaltyid,
+            'applytogroup' => $applytogroup,
         ]);
 
         $context = \context_module::instance($params['cmid']);
@@ -91,7 +99,16 @@ class delete_penalty extends external_api {
         // Removing a penalty was as silently one-sided as adding one: the row
         // disappeared from the grader while the gradebook kept the reduced mark.
         if ($record) {
-            adapter_factory::create($params['cmid'])->sync_gradebook_penalty((int) $record->userid);
+            $adapter = adapter_factory::create($params['cmid']);
+            $adapter->sync_gradebook_penalty((int) $record->userid);
+            if ($params['applytogroup'] && $record->category === 'wordcount') {
+                foreach (save_penalty::other_members($adapter, $context, (int) $record->userid) as $memberid) {
+                    $DB->delete_records('local_unifiedgrader_penalty', [
+                        'cmid' => $params['cmid'], 'userid' => $memberid, 'category' => 'wordcount',
+                    ]);
+                    $adapter->sync_gradebook_penalty($memberid);
+                }
+            }
         }
 
         return ['success' => true];

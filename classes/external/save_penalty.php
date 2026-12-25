@@ -48,6 +48,12 @@ class save_penalty extends external_api {
             'label' => new external_value(PARAM_TEXT, 'Custom label for other penalties', VALUE_DEFAULT, ''),
             'percentage' => new external_value(PARAM_INT, 'Penalty percentage (1-100)'),
             'penaltyid' => new external_value(PARAM_INT, 'Existing penalty ID (0 for new)', VALUE_DEFAULT, 0),
+            'applytogroup' => new external_value(
+                PARAM_BOOL,
+                'Give a word count penalty to the whole team of a team assignment',
+                VALUE_DEFAULT,
+                false
+            ),
         ]);
     }
 
@@ -60,6 +66,7 @@ class save_penalty extends external_api {
      * @param string $label
      * @param int $percentage
      * @param int $penaltyid
+     * @param bool $applytogroup
      * @return array
      */
     public static function execute(
@@ -69,6 +76,7 @@ class save_penalty extends external_api {
         string $label,
         int $percentage,
         int $penaltyid = 0,
+        bool $applytogroup = false,
     ): array {
         global $USER;
 
@@ -79,6 +87,7 @@ class save_penalty extends external_api {
             'label' => $label,
             'percentage' => $percentage,
             'penaltyid' => $penaltyid,
+            'applytogroup' => $applytogroup,
         ]);
 
         $context = \context_module::instance($params['cmid']);
@@ -148,13 +157,50 @@ class save_penalty extends external_api {
         // current penalty rows on every call, so running it here as well as from
         // save_grade cannot deduct twice. Errors are deliberately not swallowed —
         // a silent failure here is precisely the bug being fixed.
-        adapter_factory::create($params['cmid'])->sync_gradebook_penalty($params['userid']);
+        $adapter = adapter_factory::create($params['cmid']);
+        $adapter->sync_gradebook_penalty($params['userid']);
+
+        // A team hands in one paper, so its length is the same for every member. Other penalties can be about one person.
+        if ($params['applytogroup'] && $params['category'] === 'wordcount') {
+            foreach (self::other_members($adapter, $context, $params['userid']) as $memberid) {
+                penalty_manager::save_penalty(
+                    $params['cmid'],
+                    $memberid,
+                    $USER->id,
+                    $params['category'],
+                    $params['label'],
+                    $params['percentage'],
+                );
+                $adapter->sync_gradebook_penalty($memberid);
+            }
+        }
 
         // Return the saved ID and the full updated list.
         return [
             'penaltyid' => $id,
             'penalties' => penalty_manager::get_penalties($params['cmid'], $params['userid']),
         ];
+    }
+
+    /**
+     * The other members of a student's team that the current user may grade.
+     *
+     * @param \local_unifiedgrader\adapter\base_adapter $adapter The activity's adapter.
+     * @param \context_module $context The activity's context.
+     * @param int $userid The student.
+     * @return int[] Empty when the student has no team.
+     */
+    public static function other_members(
+        \local_unifiedgrader\adapter\base_adapter $adapter,
+        \context_module $context,
+        int $userid,
+    ): array {
+        $team = $adapter->get_grading_team($userid);
+        return array_values(array_filter(
+            $team['userids'] ?? [],
+            fn(int $memberid): bool => $memberid !== $userid
+                && \local_unifiedgrader\access::can_access_student($context, $memberid),
+        ));
     }
 
     /**

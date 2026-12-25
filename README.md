@@ -144,6 +144,11 @@ Version 5 (`API_VERSION >= 5`) adds recording. It still saves nothing:
 - `canRecordFeedback()` tells whether the teacher can record audio into the overall feedback: the feedback editor must have an audio recorder (SATS Recorder, or Moodle's own).
 - `recordFeedback({script, expect})` opens that recorder, with `script` (plain text to read aloud) shown in it. The recording goes at the end of the overall feedback, unsaved. Resolves to whether the recorder opened.
 
+Version 6 (`API_VERSION >= 6`) adds penalties:
+
+- `getPenalties()` returns the penalties of the student on screen: `[{id, category, label, percentage}]`. Whenever they change, the grader's container gets `local_unifiedgrader:penaltieschanged`.
+- `applyPenalty({category: 'wordcount' | 'other', percentage, label, expect})` gives the student a penalty, as the Penalties button does. Unlike the rest of the API it saves at once, so call it only when the teacher clicks a button that says so. It resolves to whether the penalty was saved, and refuses when `expect` names another student or the activity is graded with a scale.
+
 ## For developers: reading the comment library
 
 `\local_unifiedgrader\api\comment_library_reader` is a stable, read-only API:

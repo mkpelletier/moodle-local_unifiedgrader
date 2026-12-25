@@ -47,6 +47,17 @@ const _handleError = (error) => {
     }
 };
 
+/**
+ * Whether a penalty goes to the whole team: a word count penalty, while marking applies to the team. The team handed in
+ * one paper, so its length is the same for every member.
+ *
+ * @param {object} stateManager The reactive state manager.
+ * @param {string} category The penalty's category.
+ * @return {boolean}
+ */
+const _penaltyIsForTeam = (stateManager, category) => category === 'wordcount' && !!stateManager.state.ui?.applyToTeam
+    && stateManager.state.grade?.team?.state === 'team';
+
 export default class {
 
     /**
@@ -629,13 +640,22 @@ export default class {
      * @param {string} category Penalty category ('wordcount' or 'other').
      * @param {string} label Custom label for 'other' penalties.
      * @param {number} percentage Penalty percentage (1-100).
+     * @param {object} [outcome] Its saved property is set to true once the penalty is saved.
      */
-    async savePenalty(stateManager, cmid, userid, category, label, percentage) {
+    async savePenalty(stateManager, cmid, userid, category, label, percentage, outcome = {}) {
         try {
             const result = await Ajax.call([{
                 methodname: 'local_unifiedgrader_save_penalty',
-                args: {cmid, userid, category, label: label || '', percentage},
+                args: {
+                    cmid, userid, category, label: label || '', percentage,
+                    applytogroup: _penaltyIsForTeam(stateManager, category),
+                },
             }])[0];
+            outcome.saved = true;
+            if (stateManager.state.currentUser?.id !== userid) {
+                // The teacher has moved on: these are not the penalties of the student on screen.
+                return;
+            }
 
             stateManager.setReadOnly(false);
             stateManager.state.penalties = result.penalties;
@@ -655,9 +675,10 @@ export default class {
      */
     async deletePenalty(stateManager, cmid, userid, penaltyid) {
         try {
+            const category = [...(stateManager.state.penalties?.values() ?? [])].find((p) => p.id === penaltyid)?.category;
             await Ajax.call([{
                 methodname: 'local_unifiedgrader_delete_penalty',
-                args: {cmid, penaltyid},
+                args: {cmid, penaltyid, applytogroup: _penaltyIsForTeam(stateManager, category)},
             }])[0];
 
             // Refresh penalty list.
