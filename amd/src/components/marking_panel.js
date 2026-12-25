@@ -126,6 +126,8 @@ export default class extends BaseComponent {
         // editor back to the read-only "saved" card (see _handleSaveGrade /
         // _renderFeedbackAndSnapshot).
         this._collapseFeedbackAfterSave = false;
+        // One-shot: the teacher pressed Delete, so the empty feedback is meant.
+        this._feedbackDeleted = false;
         this._penaltyPopout = null;
         this._gradingDefinition = null;
         this._rubricSelections = {};
@@ -174,6 +176,12 @@ export default class extends BaseComponent {
         this._autoSaveTimer = null;
         this._suppressAutoSave = false;
         this._saveInFlight = false;
+        /** @type {?object} The save under way: the student, what was on screen as it was sent, and its outcome. */
+        this._save = null;
+        /** @type {boolean} Whether a save was asked for while another was under way. */
+        this._saveAgain = false;
+        /** @type {Function[]} Called once the save under way is over (see the requestsave listener). */
+        this._afterSave = [];
         /** @type {?number} The student whose team the teacher agreed to overwrite. */
         this._teamConfirmedFor = null;
         /** @type {?Promise<boolean>} The open apply-to-team question, if any. */
@@ -233,9 +241,20 @@ export default class extends BaseComponent {
         this._updateMaxGrade(state);
 
         // Listen for save requests from other components (e.g. student navigator before switch).
-        document.addEventListener('unifiedgrader:requestsave', () => {
-            if (DirtyTracker.isDirty('grade') || DirtyTracker.isDirty('feedback')) {
-                this._handleSaveGrade();
+        // It sets detail.wait when the changes cannot be sent yet: until then the
+        // sender must not load another student over them.
+        document.addEventListener('unifiedgrader:requestsave', (e) => {
+            if (!DirtyTracker.isDirty('grade') && !DirtyTracker.isDirty('feedback')) {
+                return;
+            }
+            this._handleSaveGrade();
+            if (!e.detail) {
+                return;
+            }
+            if (this._saveAgain) {
+                e.detail.wait = new Promise((resolve) => this._afterSave.push(resolve));
+            } else if (this._teamPrompt) {
+                e.detail.wait = this._teamPrompt;
             }
         });
 
@@ -488,18 +507,23 @@ export default class extends BaseComponent {
                     this._lastFocusedField = textarea;
                 });
                 // Track feedback dirty state via TinyMCE content changes.
-                editor.on('input change keyup Paste', () => {
+                const track = () => {
                     if (DirtyTracker.hasChanged('feedback', editor.getContent())) {
                         DirtyTracker.markDirty('feedback');
                         this._cacheFeedbackValue(editor.getContent());
                     }
                     this._feedbackChanged();
-                });
+                };
+                editor.on('input change keyup Paste ExecCommand Undo Redo', track);
+                // The teacher may have written something already.
+                if (editor.initialized && editor.isDirty()) {
+                    track();
+                }
             } else {
-                setTimeout(tryRegister, 500);
+                setTimeout(tryRegister, 200);
             }
         };
-        setTimeout(tryRegister, 1000);
+        tryRegister();
     }
 
     /**
@@ -568,10 +592,37 @@ export default class extends BaseComponent {
             return '';
         }
         const editor = getInstanceForElementId(textarea.id);
-        if (editor) {
+        // Until it has started, an editor says it is empty whatever its textarea holds.
+        if (editor && editor.initialized) {
             return editor.getContent();
         }
         return textarea.value;
+    }
+
+    /**
+     * The overall feedback to save.
+     *
+     * The editor is only the source of the feedback while the teacher is editing it. An editor that is hidden behind
+     * the saved card, has not started, or lost its text without the teacher touching it (a browser can load an
+     * editor's frame again) must never empty the feedback already saved. Feedback the teacher clears is saved as
+     * empty: clearing it marks it as changed, and so does the Delete button.
+     *
+     * @return {string} The feedback HTML.
+     */
+    _feedbackToSave() {
+        const content = this._getEditorContent();
+        if (this._feedbackDeleted) {
+            return content;
+        }
+        const grade = this.reactive.state.grade;
+        const saved = grade?.feedbackdraft || grade?.feedback || '';
+        const wrapper = this.getElement(this.selectors.FEEDBACK_EDITOR_WRAPPER);
+        const cardShown = Boolean(wrapper && wrapper.classList.contains('d-none'));
+        const textarea = this.getElement(this.selectors.FEEDBACK_INPUT);
+        const edited = DirtyTracker.isDirty('feedback')
+            || Boolean(textarea && getInstanceForElementId(textarea.id)?.isDirty?.());
+        const lost = !edited && !this._hasMeaningfulFeedback(content);
+        return this._hasMeaningfulFeedback(saved) && (cardShown || lost) ? saved : content;
     }
 
     /**
@@ -603,10 +654,13 @@ export default class extends BaseComponent {
             }
         }
         const editor = getInstanceForElementId(textarea.id);
-        if (editor) {
+        if (editor && editor.initialized) {
             editor.setContent(html || '');
+            editor.setDirty(false);
         } else {
             textarea.value = html || '';
+            // An editor that is starting may have read its textarea already.
+            editor?.once('init', () => editor.setContent(textarea.value));
         }
         this._feedbackChanged();
     }
@@ -1158,15 +1212,18 @@ export default class extends BaseComponent {
         // Reset editing flag — _renderGrade fires on student switch and after save.
         if (isFreshRender) {
             this._editingFeedback = false;
-        } else if (this._collapseFeedbackAfterSave && !this._isFeedbackEditorFocused()) {
+            this._feedbackDeleted = false;
+        } else if (this._isWritingFeedback()) {
+            // A save (often an automatic one, for a score) landed while the teacher
+            // writes: the editor must not turn into the saved card under their hands.
+            this._editingFeedback = true;
+        } else if (this._collapseFeedbackAfterSave) {
             // A save the teacher started while re-editing existing feedback has
             // landed (state now holds the freshly-saved feedback) and they are
             // no longer typing — collapse the editor back to the read-only
             // "saved" card so a re-edit gets the same confirmation a first-time
             // save does. Without this the editor stayed open and the save looked
-            // like it had failed. The focus guard keeps the editor open if a
-            // background save (e.g. a debounced rubric save) lands while the
-            // teacher is still typing feedback.
+            // like it had failed.
             this._editingFeedback = false;
         }
         // One-shot — consumed by the first render after the save dispatch.
@@ -1176,20 +1233,109 @@ export default class extends BaseComponent {
         // Auto-expand the overall feedback section:
         // - Always expanded when no rubric/marking guide is present (forceExpand).
         // - Otherwise expanded only if feedback content already exists.
+        // A save or another refresh never folds a section the teacher opened.
         const feedbackHtml = state.grade?.feedbackdraft || state.grade?.feedback || '';
-        this._setFeedbackSectionExpanded(forceExpand || this._hasMeaningfulFeedback(feedbackHtml));
+        const expand = forceExpand || this._hasMeaningfulFeedback(feedbackHtml);
+        if (expand || isFreshRender) {
+            this._setFeedbackSectionExpanded(expand);
+        }
 
         // Show late penalty badge extracted from external module feedback (e.g. quizaccess_duedate).
         this._renderLatePenaltyBadge(state);
 
         // Snapshot the "clean" values for dirty tracking after server data is loaded.
-        const gradeInputEl = this.getElement(this.selectors.GRADE_INPUT);
-        const scaleInputEl = this.getElement(this.selectors.SCALE_INPUT);
-        const currentGradeValue = gradeInputEl ? gradeInputEl.value : (scaleInputEl ? scaleInputEl.value : '');
-        DirtyTracker.setSnapshot('grade', currentGradeValue);
-        DirtyTracker.setSnapshot('feedback', this._getEditorContent());
-        DirtyTracker.markClean('grade');
-        DirtyTracker.markClean('feedback');
+        // On any other render what the teacher typed since stays unsaved: only the end
+        // of a save says what was saved (see _saveFinished).
+        if (isFreshRender) {
+            this._save = null;
+        }
+        if (isFreshRender || (!this._save && !DirtyTracker.isDirty('grade'))) {
+            DirtyTracker.setSnapshot('grade', this._gradeFieldValue());
+            DirtyTracker.markClean('grade');
+        }
+        if (isFreshRender || (!this._save && !DirtyTracker.isDirty('feedback'))) {
+            DirtyTracker.setSnapshot('feedback', this._getEditorContent());
+            DirtyTracker.markClean('feedback');
+        }
+    }
+
+    /**
+     * What the grade field holds: the grade box, or the scale's menu when there is no box.
+     *
+     * @return {string}
+     */
+    _gradeFieldValue() {
+        const input = this.getElement(this.selectors.GRADE_INPUT) || this.getElement(this.selectors.SCALE_INPUT);
+        return input ? input.value : '';
+    }
+
+    /**
+     * Everything a save takes from the screen, to tell afterwards what has changed since it was sent.
+     *
+     * @return {{grade: string, scale: string, advanced: string, feedback: string}}
+     */
+    _valuesOnScreen() {
+        return {
+            grade: this._gradeFieldValue(),
+            scale: this.getElement(this.selectors.SCALE_INPUT)?.value ?? '',
+            advanced: this._collectAdvancedGradingData(),
+            feedback: this._getEditorContent(),
+        };
+    }
+
+    /**
+     * A save is over. What it took in is saved; what the teacher changed while it ran is not, and is saved next. When
+     * it failed, nothing is: the changes stay marked as unsaved, with their offline copy.
+     *
+     * @param {object} state Current state.
+     */
+    _saveFinished(state) {
+        const save = this._save;
+        const again = this._saveAgain;
+        this._save = null;
+        this._saveAgain = false;
+        this._saveInFlight = false;
+
+        if (save?.outcome.saved) {
+            this._settleSave(save, state);
+            const changed = DirtyTracker.isDirty('grade') || DirtyTracker.isDirty('feedback');
+            if (save.userid === state.currentUser?.id && changed) {
+                if (again) {
+                    this._handleSaveGrade();
+                } else {
+                    this._debouncedAutoSave();
+                }
+            }
+        }
+        this._afterSave.splice(0).forEach((resolve) => resolve());
+    }
+
+    /**
+     * Work got through to the server: mark what it held as saved, and leave what changed since as unsaved.
+     *
+     * @param {object} save The save, from _handleSaveGrade().
+     * @param {object} state Current state.
+     */
+    _settleSave(save, state) {
+        const cmid = state.activity?.cmid;
+        if (save.userid !== state.currentUser?.id) {
+            // The teacher has gone on to another student, whose own values are clean once they are drawn.
+            OfflineCache.removeAll(cmid, save.userid);
+            return;
+        }
+        const now = this._valuesOnScreen();
+        const settle = (type, unchanged) => {
+            DirtyTracker.setSnapshot(type, save.values[type]);
+            if (unchanged) {
+                DirtyTracker.markClean(type);
+                OfflineCache.remove(cmid, save.userid, type);
+            } else {
+                DirtyTracker.markDirty(type);
+            }
+        };
+        settle('grade', now.grade === save.values.grade && now.scale === save.values.scale
+            && now.advanced === save.values.advanced);
+        settle('feedback', now.feedback === save.values.feedback);
     }
 
     /**
@@ -1305,10 +1451,26 @@ export default class extends BaseComponent {
     }
 
     /**
+     * Whether the teacher is in the middle of writing the overall feedback: the editor is open, and has the keyboard
+     * or holds changes made since the save under way was sent.
+     *
+     * @return {boolean}
+     */
+    _isWritingFeedback() {
+        const wrapper = this.getElement(this.selectors.FEEDBACK_EDITOR_WRAPPER);
+        if (!wrapper || wrapper.classList.contains('d-none')) {
+            return false;
+        }
+        return this._isFeedbackEditorFocused()
+            || Boolean(this._save && this._getEditorContent() !== this._save.values.feedback);
+    }
+
+    /**
      * Handle "Edit" button click on the feedback display banner.
      */
     _handleEditFeedback() {
         this._editingFeedback = true;
+        this._feedbackDeleted = false;
 
         // Ensure the feedback section is expanded.
         this._setFeedbackSectionExpanded(true);
@@ -1363,6 +1525,8 @@ export default class extends BaseComponent {
         // Clear the editor content and save with empty feedback. Force the
         // update: an explicit Delete action should always wipe the editor.
         this._updateFeedbackContent('', true);
+        this._feedbackDeleted = true;
+        DirtyTracker.markDirty('feedback');
         this._handleSaveGrade();
     }
 
@@ -1440,6 +1604,11 @@ export default class extends BaseComponent {
         const saveBtn = this.getElement(this.selectors.SAVE_GRADE_BTN);
         const wasSaving = this._wasSaving;
         this._wasSaving = Boolean(state.ui.saving);
+        if (wasSaving && !state.ui.saving) {
+            // A save took in what other plugins filled: their badges no longer apply.
+            this._clearCriterionNotes(true);
+            this._saveFinished(state);
+        }
         this._refreshFillBar(Boolean(state.ui.saving), Boolean(wasSaving));
         if (saveBtn) {
             if (state.ui.saving) {
@@ -1448,32 +1617,6 @@ export default class extends BaseComponent {
             } else {
                 saveBtn.disabled = false;
                 saveBtn.textContent = await getString('savefeedback', 'local_unifiedgrader');
-
-                // Save cycle complete — allow future saves.
-                this._saveInFlight = false;
-
-                // A save took in what other plugins filled: their badges no longer apply.
-                if (wasSaving) {
-                    this._clearCriterionNotes(true);
-                }
-
-                // When saving transitions to false, the save completed — mark clean.
-                const gradeInputEl = this.getElement(this.selectors.GRADE_INPUT);
-                const scaleInputEl = this.getElement(this.selectors.SCALE_INPUT);
-                const currentGradeValue = gradeInputEl ? gradeInputEl.value
-                    : (scaleInputEl ? scaleInputEl.value : '');
-                DirtyTracker.setSnapshot('grade', currentGradeValue);
-                DirtyTracker.setSnapshot('feedback', this._getEditorContent());
-                DirtyTracker.markClean('grade');
-                DirtyTracker.markClean('feedback');
-
-                // Clear the IndexedDB cache after successful server save.
-                const cmid = state.activity?.cmid;
-                const userid = state.currentUser?.id;
-                if (cmid && userid) {
-                    OfflineCache.remove(cmid, userid, 'grade');
-                    OfflineCache.remove(cmid, userid, 'feedback');
-                }
             }
         }
     }
@@ -2218,7 +2361,8 @@ export default class extends BaseComponent {
         // destroying a focused textarea via innerHTML triggers focusout →
         // auto-save → re-render → focusout loop.
         this._suppressAutoSave = true;
-        if (this._autoSaveTimer) {
+        // Edits still waiting to be saved for the student on screen stay waiting.
+        if (isFreshRender && this._autoSaveTimer) {
             clearTimeout(this._autoSaveTimer);
             this._autoSaveTimer = null;
         }
@@ -2914,7 +3058,8 @@ export default class extends BaseComponent {
             const rubricGrade = this._computeRubricGrade(total, maxTotal, gradeInput);
             this._lastRubricGrade = rubricGrade;
             if (!this._gradeManuallyOverridden) {
-                gradeInput.value = String(this._quizGradeFrom(rubricGrade));
+                // No level chosen yet is no grade, not a grade of 0.
+                gradeInput.value = complete || total ? String(this._quizGradeFrom(rubricGrade)) : '';
             }
             this._updateOverrideIndicator(rubricGrade);
         }
@@ -3394,10 +3539,13 @@ export default class extends BaseComponent {
         const totalEl = this.getElement(this.selectors.RUBRIC_TOTAL);
 
         let total = 0;
+        // No score yet is no grade, not a grade of 0. A quiz's grade is more than the marks given here.
+        let scored = this._gradingDefinition?.method === 'quizmanual';
         for (const val of Object.values(this._guideScores)) {
             const num = parseFloat(val);
             if (!isNaN(num)) {
                 total += num;
+                scored = true;
             }
         }
         // Snap to the gradebook's display precision (floored at 2dp) so the
@@ -3425,7 +3573,7 @@ export default class extends BaseComponent {
             const rubricGrade = this._computeRubricGrade(total, maxTotal, gradeInput);
             this._lastRubricGrade = rubricGrade;
             if (!this._gradeManuallyOverridden) {
-                gradeInput.value = String(this._quizGradeFrom(rubricGrade));
+                gradeInput.value = scored ? String(this._quizGradeFrom(rubricGrade)) : '';
             }
             this._updateOverrideIndicator(rubricGrade);
         }
@@ -4039,7 +4187,8 @@ export default class extends BaseComponent {
         const id = Number(criterionId);
         const criterion = definition?.criteria?.find((c) => Number(c.id) === id);
         const row = body?.querySelector('[data-criterionrow="' + id + '"]');
-        if (!criterion || !row || this.reactive.state.ui?.saving) {
+        // The teacher's own typing is taken during a save too, as typing here is; it is saved next.
+        if (!criterion || !row || (this.reactive.state.ui?.saving && !edited)) {
             return null;
         }
 
@@ -4166,9 +4315,10 @@ export default class extends BaseComponent {
      */
     apiSetFeedback(html) {
         const textarea = this.getElement(this.selectors.FEEDBACK_INPUT);
-        if (!textarea || this.reactive.state.ui?.saving) {
+        if (!textarea) {
             return false;
         }
+        this._feedbackDeleted = false;
         const wrapper = this.getElement(this.selectors.FEEDBACK_EDITOR_WRAPPER);
         if (wrapper && wrapper.classList.contains('d-none')) {
             this._editingFeedback = true;
@@ -4591,6 +4741,7 @@ export default class extends BaseComponent {
         // Prevent overlapping saves — if a save is already in flight,
         // skip this one entirely to avoid stale data overwriting fresh data.
         if (this._saveInFlight) {
+            this._saveAgain = true;
             return;
         }
         this._saveInFlight = true;
@@ -4638,8 +4789,12 @@ export default class extends BaseComponent {
                 this._updateOverrideIndicator(this._lastRubricGrade);
             }
         }
-        const feedback = this._getEditorContent();
+        const feedback = this._feedbackToSave();
+        this._feedbackDeleted = false;
         const advancedGradingData = this._collectAdvancedGradingData();
+        const save = {userid: state.currentUser.id, values: this._valuesOnScreen(), outcome: {saved: false}};
+        save.outcome.retried = () => this._settleSave(save, this.reactive.state);
+        this._save = save;
 
         // _fullResetRequested is one-shot — consumed by this dispatch and
         // cleared so the next save reverts to normal behaviour.
@@ -4662,6 +4817,7 @@ export default class extends BaseComponent {
             advancedGradingData,
             state.ui.feedbackfilesdraftid,
             reset,
+            save.outcome,
         );
     }
 

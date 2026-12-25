@@ -1,5 +1,22 @@
 # Changelog
 
+## v3.3.2 (2026122502)
+
+### Fixed: overall feedback lost by a second save
+
+- Saved overall feedback stays on screen after saving and when its section is opened again. An editor that had not loaded, or that was hidden, is no longer read as empty, so another save cannot replace stored feedback with nothing. Clearing the feedback on purpose still saves it as empty.
+- Text typed just after a student opens is counted as an edit. Before, the grader could start watching the editor a second or more late.
+- Where the browser can do it, editors keep running when the panel around them is moved.
+
+### Fixed: a criterion without a score was saved as 0
+
+- Saving part-way through a marking guide no longer turns empty scores into 0. Moodle stores an empty guide score as 0, so the grader now records which criteria had none (new table `local_unifiedgrader_unscored`) and shows them empty again. A 0 the marker typed stays a 0. Scores already stored as 0 by earlier versions are not changed.
+
+### Changed
+
+- "Overall Feedback" is now "Overall feedback" everywhere.
+- The field under a criterion or quiz question is labelled "Comment", not "Remark", in English, and students see it as "Teacher comment", not "Teacher feedback". Overall feedback is about the whole work, and a comment is about one criterion or question.
+
 ## v3.3.1 (2026122501)
 
 ### Added: penalties for other plugins

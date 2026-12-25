@@ -39,6 +39,7 @@ const MAX_RETRIES = 5;
  * @typedef {object} QueueEntry
  * @property {string} id Unique entry identifier.
  * @property {string} type Operation type label (for display/logging).
+ * @property {string} key What the entry saves; empty when it does not matter.
  * @property {Function} saveFn Async function that performs the save.
  * @property {Function|null} onSuccessFn Optional callback invoked after successful retry.
  * @property {number} retryCount Number of retries attempted.
@@ -181,6 +182,10 @@ const _tick = async() => {
     const ready = _queue.filter(entry => entry.nextRetryAt <= now);
 
     for (const entry of ready) {
+        // Dropped since the tick began: newer work has been sent.
+        if (!_queue.includes(entry)) {
+            continue;
+        }
         // Discard entries from a different session (sesskey changed).
         if (entry.sesskey && currentSesskey && entry.sesskey !== currentSesskey) {
             const idx = _queue.indexOf(entry);
@@ -250,19 +255,39 @@ const _handleOffline = () => {
 };
 
 /**
+ * Drop the entries of a key: a newer save of the same thing is on its way.
+ *
+ * @param {string} key The key given to enqueue(); nothing is dropped for an empty one.
+ */
+export const discard = (key) => {
+    if (!key) {
+        return;
+    }
+    for (let i = _queue.length - 1; i >= 0; i--) {
+        if (_queue[i].key === key) {
+            _queue.splice(i, 1);
+        }
+    }
+};
+
+/**
  * Enqueue a failed save operation for retry.
  *
  * @param {string} type Operation type label (e.g. 'saveGrade', 'saveAnnotations').
  * @param {Function} saveFn Async function that performs the save. Called with no arguments.
  * @param {Function} [onSuccessFn] Optional callback invoked after a successful retry.
+ * @param {string} [key] What this saves, such as one student's grade. It takes the place of an earlier entry with the
+ *                       same key, which would put older work over it.
  */
-export const enqueue = (type, saveFn, onSuccessFn) => {
+export const enqueue = (type, saveFn, onSuccessFn, key = '') => {
+    discard(key);
     // Mark server as unreachable since a save just failed.
     _serverReachable = false;
 
     _queue.push({
         id: _makeId(type),
         type,
+        key,
         saveFn,
         onSuccessFn: onSuccessFn || null,
         retryCount: 0,

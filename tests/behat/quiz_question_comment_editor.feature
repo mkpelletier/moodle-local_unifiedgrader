@@ -43,10 +43,10 @@ Feature: Quiz question comments use the rich-text editor
     When I am on the Unified Grader for activity "Quiz 1"
     And the marking panel has loaded
     Then "[data-region=rubric-body] .tox-tinymce" "css_element" should exist
-    When I set the field "Remark" to "<p><strong>Well argued</strong> reading.</p>"
+    When I set the field "Comment" to "<p><strong>Well argued</strong> reading.</p>"
     And I set the rubric score for "Q1: Essay Q1" to "8"
     And I click on "[data-action=save-grade]" "css_element"
     And I wait until the page is ready
     And I reload the page
     And the marking panel has loaded
-    Then the field "Remark" matches value "<p><strong>Well argued</strong> reading.</p>"
+    Then the field "Comment" matches value "<p><strong>Well argued</strong> reading.</p>"

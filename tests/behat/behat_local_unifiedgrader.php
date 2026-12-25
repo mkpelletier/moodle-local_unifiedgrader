@@ -1424,9 +1424,13 @@ class behat_local_unifiedgrader extends behat_base {
      */
     public function saves_in_the_unified_grader_take(string $seconds): void {
         $delay = (int) $seconds * 1000;
-        $this->execute_script("(function(){var p=XMLHttpRequest.prototype,o=p.open,s=p.send;"
-            . "p.open=function(m,u){this.ugSlow=String(u).indexOf('local_unifiedgrader_save_grade')!==-1;"
-            . "return o.apply(this,arguments);};"
+        // Moodle calls its services with jQuery (XMLHttpRequest) up to 5.2 and with fetch from 5.3.
+        $this->execute_script("(function(){"
+            . "var isSave=function(u){return String(u&&u.url||u).indexOf('local_unifiedgrader_save_grade')!==-1;};"
+            . "var f=window.fetch;window.fetch=function(u){var a=arguments;if(!isSave(u)){return f.apply(window,a);}"
+            . "return new Promise(function(r){setTimeout(r,{$delay});}).then(function(){return f.apply(window,a);});};"
+            . "var p=XMLHttpRequest.prototype,o=p.open,s=p.send;"
+            . "p.open=function(m,u){this.ugSlow=isSave(u);return o.apply(this,arguments);};"
             . "p.send=function(){var x=this,a=arguments;if(!x.ugSlow){return s.apply(x,a);}"
             . "setTimeout(function(){s.apply(x,a);},{$delay});};})()");
     }
@@ -1474,13 +1478,35 @@ class behat_local_unifiedgrader extends behat_base {
     }
 
     /**
-     * Delete everything in the overall feedback editor, as the teacher.
+     * Select everything in the overall feedback editor and press Delete.
      *
      * @When /^I clear the overall feedback editor$/
      */
     public function i_clear_the_overall_feedback_editor(): void {
         $this->i_click_in_the_overall_feedback_editor();
         $this->evaluate_script("(function(){var t=document.querySelector('[data-action=\"feedback-input\"]');"
-            . "var ed=window.tinymce.get(t.id);ed.execCommand('SelectAll');ed.execCommand('Delete');return true;})()");
+            . "window.tinymce.get(t.id).execCommand('SelectAll');return true;})()");
+        $this->execute('behat_general::i_press_named_key', ['', 'delete']);
+    }
+
+    /**
+     * Save, and go on typing in a remark before the save is done. One step, as Behat waits for a save between steps.
+     *
+     * @When /^I save and type "(?P<text>(?:[^"]|\\")*)" in the remark for "(?P<criterion>(?:[^"]|\\")*)" before it is done$/
+     * @param string $text What to add to the remark.
+     * @param string $criterion The criterion's short name.
+     */
+    public function i_save_and_type_before_it_is_done(string $text, string $criterion): void {
+        $field = $this->find('xpath', $this->criterion_row_xpath($criterion) . "//textarea[@data-criterionid]");
+        $id = json_encode($field->getAttribute('data-criterionid'));
+        $text = json_encode($this->unescape_argument($text));
+        $this->evaluate_script("(function(){var b=document.querySelector('[data-action=\"save-grade\"]');b.click();"
+            . "setTimeout(function(){var t=document.querySelector('textarea[data-criterionid='+JSON.stringify({$id})+']');"
+            . "window.ugTypedDuringSave=b.disabled;t.focus();t.value+={$text};"
+            . "t.dispatchEvent(new Event('input',{bubbles:true}));},500);return true;})()");
+        $this->the_unified_grader_has_nothing_left_to_save();
+        if (!$this->evaluate_script('window.ugTypedDuringSave')) {
+            throw new Exception('The save was over before the text was typed.');
+        }
     }
 }

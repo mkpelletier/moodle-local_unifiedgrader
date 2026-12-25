@@ -37,6 +37,7 @@ none are tagged at the moment.
 | `annotation_toolbar_after_zoom.feature` | Tool clicks still dispatch to the active annotation layer after a zoom — the v2.5.1 / v2.5.2 stuck-tool regression |
 | `navigation_footer.feature` | Moodle 5.3+ only: the "Previous / Next activity" footer is absent from the grader and from the student feedback page, released or not (and present on the activity itself, so the check means something) |
 | `late_penalties.feature` | Moodle 5.3+ only (skipped before): the quiz settings' late penalty switch, a late attempt penalised in the grader and gradebook with no marking, a due date override on the quiz's own page removing it, and no penalty with the switch off |
+| `saving_keeps_work.feature` | Saved feedback is still there after a second save and when its section is opened again, clearing it on purpose is kept, and a criterion without a score stays empty while a typed 0 stays 0 |
 
 Worth adding next (not in this scaffold):
 

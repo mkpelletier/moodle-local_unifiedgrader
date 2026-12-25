@@ -28,8 +28,6 @@ import Ajax from 'core/ajax';
 import Notification from 'core/notification';
 import {get_string as getString} from 'core/str';
 import * as SaveQueue from 'local_unifiedgrader/save_queue';
-import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
-import * as OfflineCache from 'local_unifiedgrader/offline_cache';
 
 /**
  * Handle AJAX errors gracefully.
@@ -303,9 +301,11 @@ export default class {
      * @param {number} feedbackfilesdraftid Draft area item ID for feedback files (assignfeedback_file).
      * @param {boolean} reset When true, treat the call as a deliberate reset: clear the grade and
      *                        remove any orphan submission row created by accidental teacher interaction.
+     * @param {object} [outcome] Its saved property is set to true once the grade is saved. Its retried() is called
+     *                           when a save that failed on the network got through later.
      */
     async saveGrade(stateManager, cmid, userid, grade, feedback, draftitemid,
-        advancedgradingdata, feedbackfilesdraftid, reset = false) {
+        advancedgradingdata, feedbackfilesdraftid, reset = false, outcome = {}) {
         // Track the userid we are saving for — if the teacher navigates away
         // before the save completes, we must skip the post-save state refresh
         // to avoid overwriting the newly loaded student's data.
@@ -315,6 +315,11 @@ export default class {
         // only the student on screen.
         const applytogroup = !reset && !!stateManager.state.ui.applyToTeam
             && stateManager.state.grade?.team?.state === 'team';
+        // Kept for a retry, which can come once another student is on screen.
+        const attemptnumber = stateManager.state.submission.attemptnumber ?? -1;
+        // A failed save still waiting to be sent again holds older work than this one.
+        const queuekey = `saveGrade:${cmid}:${userid}:${attemptnumber}`;
+        SaveQueue.discard(queuekey);
 
         stateManager.setReadOnly(false);
         stateManager.state.ui.saving = true;
@@ -342,11 +347,12 @@ export default class {
                     draftitemid: draftitemid || 0,
                     advancedgradingdata: advancedgradingdata || '',
                     feedbackfilesdraftid: feedbackfilesdraftid || 0,
-                    attemptnumber: stateManager.state.submission.attemptnumber ?? -1,
+                    attemptnumber,
                     reset: !!reset,
                     applytogroup,
                 },
             }])[0];
+            outcome.saved = true;
 
             // Members the team's grade could not reach: say who, and why.
             this._reportUnsavedMembers(stateManager, saveResult?.members || []);
@@ -444,7 +450,10 @@ export default class {
             this._refreshFileManager(stateManager);
         } catch (error) {
             // Queue the save for retry on network errors; show full modal for server-side errors.
-            if (!error?.errorcode) {
+            if (outcome.saved && !error?.errorcode) {
+                // The work is saved; only reading it back failed.
+                window.console.warn('[mutations] saved, but could not refresh:', error);
+            } else if (!error?.errorcode) {
                 SaveQueue.enqueue('saveGrade', () => Ajax.call([{
                     methodname: 'local_unifiedgrader_save_grade',
                     args: {
@@ -465,16 +474,15 @@ export default class {
                         draftitemid: draftitemid || 0,
                         advancedgradingdata: advancedgradingdata || '',
                         feedbackfilesdraftid: feedbackfilesdraftid || 0,
-                        attemptnumber: stateManager.state.submission.attemptnumber ?? -1,
+                        attemptnumber,
                     reset: !!reset,
                     applytogroup,
                     },
                 }])[0], () => {
                     // Cleanup after successful retry.
-                    DirtyTracker.markClean('grade');
-                    DirtyTracker.markClean('feedback');
-                    OfflineCache.removeAll(cmid, userid);
-                });
+                    outcome.saved = true;
+                    outcome.retried?.();
+                }, queuekey);
                 window.console.warn('[mutations] saveGrade failed, queued for retry:', error);
             } else {
                 _handleError(error);

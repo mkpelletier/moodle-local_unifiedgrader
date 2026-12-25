@@ -566,5 +566,20 @@ function xmldb_local_unifiedgrader_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026121001, 'local', 'unifiedgrader');
     }
 
+    if ($oldversion < 2026122502) {
+        // Which marking guide criteria were saved without a score, so that they no longer come back as 0.
+        $table = new xmldb_table('local_unifiedgrader_unscored');
+        $table->add_field('id', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, XMLDB_SEQUENCE, null);
+        $table->add_field('instanceid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_field('criterionid', XMLDB_TYPE_INTEGER, '10', null, XMLDB_NOTNULL, null, null);
+        $table->add_key('primary', XMLDB_KEY_PRIMARY, ['id']);
+        $table->add_index('uix_instance_criterion', XMLDB_INDEX_UNIQUE, ['instanceid', 'criterionid']);
+        if (!$dbman->table_exists($table)) {
+            $dbman->create_table($table);
+        }
+
+        upgrade_plugin_savepoint(true, 2026122502, 'local', 'unifiedgrader');
+    }
+
     return true;
 }

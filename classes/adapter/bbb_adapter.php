@@ -33,6 +33,7 @@ defined('MOODLE_INTERNAL') || die();
 use local_unifiedgrader\bbb\engagement_service;
 use local_unifiedgrader\pdf\pdf_text;
 use local_unifiedgrader\submission_comment_manager;
+use local_unifiedgrader\unscored_criteria;
 
 global $CFG;
 require_once($CFG->libdir . '/gradelib.php');
@@ -1147,7 +1148,7 @@ class bbb_adapter extends base_adapter {
             }
             $instance = end($instances);
             if ($instance instanceof \gradingform_guide_instance) {
-                return $instance->get_guide_filling();
+                return unscored_criteria::filling($instance);
             }
 
             // Covers rubric and rubric_ranges: the ranged instance does not
@@ -1200,6 +1201,11 @@ class bbb_adapter extends base_adapter {
         // Unwrapping here was making is_empty_form() return true, which silently
         // cleared the fillings and forced rawscore to -1 (→ 0 in the gradebook).
         $rawscore = $gradinginstance->submit_and_get_grade($advancedgradingdata, $userid);
+        // Remember which criteria have no score yet: core stores those as 0. With none scored there is no grade.
+        unscored_criteria::record($controller, $userid, $advancedgradingdata);
+        if ($controller instanceof \gradingform_guide_controller && !unscored_criteria::has_score($advancedgradingdata)) {
+            $rawscore = false;
+        }
 
         \bbbext_advgrd\local\grader::record_grade(
             (int) $this->bbb->id,

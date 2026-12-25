@@ -43,6 +43,7 @@ use local_unifiedgrader\penalty\activity_settings;
 use local_unifiedgrader\penalty\compat;
 use local_unifiedgrader\penalty\gradebook_writer;
 use local_unifiedgrader\submission_comment_manager;
+use local_unifiedgrader\unscored_criteria;
 
 global $CFG;
 require_once($CFG->dirroot . '/grade/grading/lib.php');
@@ -719,6 +720,11 @@ class forum_adapter extends base_adapter {
         // in. The teacher's intent is "clear this", not "save the rubric".
         if ($grade === null) {
             $this->save_grade_directly($userid, null);
+            if ($controller && !empty($advancedgradingdata)) {
+                // The remarks written in the marking guide are still kept.
+                $graderecord = $this->gradeitem->get_grade_for_user($gradeduser, $graderuser);
+                unscored_criteria::save_without_grade($controller, (int) $graderecord->id, $advancedgradingdata);
+            }
         } else if ($controller && !empty($advancedgradingdata)) {
             // Advanced grading with criteria data — use the gradeitem API.
             $graderecord = $this->gradeitem->get_grade_for_user($gradeduser, $graderuser);
@@ -733,6 +739,8 @@ class forum_adapter extends base_adapter {
             $formdata->advancedgrading = $advancedgradingdata;
 
             $this->gradeitem->store_grade_from_formdata($gradeduser, $graderuser, $formdata);
+            // Remember which criteria have no score yet: core stores those as 0.
+            unscored_criteria::record($controller, (int) $graderecord->id, $advancedgradingdata);
         } else {
             // Simple grading or advanced grading without criteria data.
             // Update forum_grades directly and sync to gradebook.
@@ -2113,7 +2121,7 @@ SCRIPT;
             $instance = end($instances);
 
             if ($instance instanceof \gradingform_guide_instance) {
-                return $instance->get_guide_filling();
+                return unscored_criteria::filling($instance);
             }
 
             // Covers rubric and rubric_ranges: the ranged instance does not

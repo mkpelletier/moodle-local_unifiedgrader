@@ -34,6 +34,26 @@ import {registerGrader, registerComponent, getCurrentStudent, getLayout} from 'l
 const MODES = ['normal', 'side', 'fill'];
 
 /**
+ * Move an element in the page. Where the browser can, it keeps its state: moved the old way, a rich text editor in it
+ * loads again, empty.
+ *
+ * @param {HTMLElement} element The element.
+ * @param {HTMLElement} parent Where it goes.
+ * @param {Node|null} [before] What it goes before; at the end when null.
+ */
+const move = (element, parent, before = null) => {
+    if (typeof parent.moveBefore === 'function') {
+        try {
+            parent.moveBefore(element, before);
+            return;
+        } catch (e) {
+            // Not possible here, such as for an element not in the page yet: move it the old way.
+        }
+    }
+    parent.insertBefore(element, before);
+};
+
+/**
  * Let panels sit beside the marking side (grading-only layout) or fill it.
  *
  * A panel in 'side' mode moves to a column left of the marking side when the
@@ -88,9 +108,9 @@ const setupModes = (container) => {
             const effective = effectiveFor(panel);
             const focused = panel.section.contains(document.activeElement) ? document.activeElement : null;
             if (effective !== 'normal' && panel.section.parentElement !== dock) {
-                dock.appendChild(panel.section);
+                move(panel.section, dock);
             } else if (effective === 'normal' && panel.section.parentElement === dock) {
-                panel.home.after(panel.section);
+                move(panel.section, panel.home.parentElement, panel.home.nextSibling);
             }
             if (focused && !panel.section.contains(document.activeElement)) {
                 focused.focus({preventScroll: true});

@@ -34,6 +34,7 @@ use local_unifiedgrader\penalty\compat;
 use local_unifiedgrader\penalty\gradebook_writer;
 use local_unifiedgrader\penalty\rules;
 use local_unifiedgrader\submission_comment_manager;
+use local_unifiedgrader\unscored_criteria;
 
 /**
  * Concrete adapter wrapping mod_assign's internal API.
@@ -848,6 +849,11 @@ class assign_adapter extends base_adapter {
          */
         $gradingdisabled = ((int) $instance->grade === 0);
         if ($grade === null || ($controller && empty($advancedgradingdata)) || $gradingdisabled) {
+            if ($controller && !empty($advancedgradingdata)) {
+                // No grade yet, or cleared: the remarks written in the marking guide are still kept.
+                $gradeobj = $this->assign->get_user_grade($userid, true, $attemptnumber);
+                unscored_criteria::save_without_grade($controller, (int) $gradeobj->id, $advancedgradingdata);
+            }
             $this->save_grade_directly(
                 $userid,
                 $grade,
@@ -891,6 +897,14 @@ class assign_adapter extends base_adapter {
             $this->assign->save_grade($userid, $data);
         } finally {
             $this->restore_workflow_state($userid, $restoreworkflow);
+        }
+
+        // Remember which criteria have no score yet: core stores those as 0.
+        if ($controller && !empty($advancedgradingdata)) {
+            $gradeobj = $this->assign->get_user_grade($userid, false, $attemptnumber);
+            if ($gradeobj) {
+                unscored_criteria::record($controller, (int) $gradeobj->id, $advancedgradingdata);
+            }
         }
 
         // Moodle core only pushes grades to the gradebook for the latest attempt.
@@ -2870,7 +2884,7 @@ class assign_adapter extends base_adapter {
 
             // Each grading form type has its own filling method.
             if ($instance instanceof \gradingform_guide_instance) {
-                return $instance->get_guide_filling();
+                return unscored_criteria::filling($instance);
             }
 
             // Covers rubric and rubric_ranges: the ranged instance does not

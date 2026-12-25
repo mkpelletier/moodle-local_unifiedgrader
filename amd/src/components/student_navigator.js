@@ -1413,9 +1413,10 @@ export default class extends BaseComponent {
 
         // Auto-save grade/feedback before switching if there are unsaved changes.
         if (DirtyTracker.isDirty('grade') || DirtyTracker.isDirty('feedback')) {
-            this.element.dispatchEvent(new CustomEvent('unifiedgrader:requestsave', {
-                bubbles: true,
-            }));
+            const request = new CustomEvent('unifiedgrader:requestsave', {bubbles: true, detail: {wait: null}});
+            this.element.dispatchEvent(request);
+            // Changes made while a save runs are sent after it: stay on this student until then.
+            await request.detail.wait;
             // Brief pause to let the save dispatch start.
             await new Promise(r => setTimeout(r, 100));
         }

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<XMLDB PATH="local/unifiedgrader/db" VERSION="2026070601" COMMENT="XMLDB file for local_unifiedgrader"
+<XMLDB PATH="local/unifiedgrader/db" VERSION="2026122502" COMMENT="XMLDB file for local_unifiedgrader"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
     xsi:noNamespaceSchemaLocation="../../../lib/xmldb/xmldb.xsd"
 >
@@ -348,6 +348,19 @@
       </KEYS>
       <INDEXES>
         <INDEX NAME="uix_cmid" UNIQUE="true" FIELDS="cmid"/>
+      </INDEXES>
+    </TABLE>
+    <TABLE NAME="local_unifiedgrader_unscored" COMMENT="Marking guide criteria saved without a score, which core stores as 0.">
+      <FIELDS>
+        <FIELD NAME="id" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="true"/>
+        <FIELD NAME="instanceid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="grading_instances.id"/>
+        <FIELD NAME="criterionid" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="gradingform_guide_criteria.id"/>
+      </FIELDS>
+      <KEYS>
+        <KEY NAME="primary" TYPE="primary" FIELDS="id"/>
+      </KEYS>
+      <INDEXES>
+        <INDEX NAME="uix_instance_criterion" UNIQUE="true" FIELDS="instanceid, criterionid"/>
       </INDEXES>
     </TABLE>
   </TABLES>
