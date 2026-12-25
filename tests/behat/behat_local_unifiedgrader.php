@@ -1370,12 +1370,117 @@ class behat_local_unifiedgrader extends behat_base {
             . "var e=document.elementFromPoint(x,y);if(!e){return 'nothing';}"
             . "return getComputedStyle(e).cursor;})()";
         $want = $state === 'show the tool';
-        $test = "(function(){var c=" . $js . ";return " . ($want ? "c.indexOf('data:image/svg+xml')!==-1" : "c.indexOf('data:image')===-1") . ";})()";
+        $check = $want ? "c.indexOf('data:image/svg+xml')!==-1" : "c.indexOf('data:image')===-1";
+        $test = "(function(){var c=" . $js . ";return " . $check . ";})()";
         if (!$this->getSession()->wait(self::get_timeout() * 1000, $test)) {
             throw new \Behat\Mink\Exception\ExpectationException(
                 'The cursor over a blank part of the page is "' . substr((string) $this->evaluate_script($js), 0, 60) . '".',
                 $this->getSession(),
             );
         }
+    }
+
+    /**
+     * Click the grader's Save feedback button, without waiting for the save.
+     *
+     * @When /^I press the save button in the Unified Grader$/
+     */
+    public function i_press_the_save_button_in_the_unified_grader(): void {
+        $this->find('css', '[data-action="save-grade"]')->click();
+    }
+
+    /**
+     * Save in the grader and wait until the save is done.
+     *
+     * @When /^I save in the Unified Grader$/
+     */
+    public function i_save_in_the_unified_grader(): void {
+        $this->i_press_the_save_button_in_the_unified_grader();
+        $this->the_unified_grader_has_nothing_left_to_save();
+    }
+
+    /**
+     * Wait until the grader is neither saving nor about to save again.
+     *
+     * @When /^the Unified Grader has nothing left to save$/
+     */
+    public function the_unified_grader_has_nothing_left_to_save(): void {
+        // Quiet for longer than the grader waits before it saves by itself.
+        $js = "(function(){var b=document.querySelector('[data-action=\"save-grade\"]');"
+            . "if(!b||b.disabled){window.ugQuietSince=0;return false;}"
+            . "window.ugQuietSince=window.ugQuietSince||Date.now();"
+            . "return Date.now()-window.ugQuietSince>2000;})()";
+        $this->evaluate_script('window.ugQuietSince = 0');
+        if (!$this->getSession()->wait(self::get_extended_timeout() * 1000, $js)) {
+            throw new Exception('The grader is still saving.');
+        }
+    }
+
+    /**
+     * Make each save take a while, as on a busy site.
+     *
+     * @Given /^saves in the Unified Grader take "(?P<seconds>\d+)" seconds$/
+     * @param string $seconds How long.
+     */
+    public function saves_in_the_unified_grader_take(string $seconds): void {
+        $delay = (int) $seconds * 1000;
+        $this->execute_script("(function(){var p=XMLHttpRequest.prototype,o=p.open,s=p.send;"
+            . "p.open=function(m,u){this.ugSlow=String(u).indexOf('local_unifiedgrader_save_grade')!==-1;"
+            . "return o.apply(this,arguments);};"
+            . "p.send=function(){var x=this,a=arguments;if(!x.ugSlow){return s.apply(x,a);}"
+            . "setTimeout(function(){s.apply(x,a);},{$delay});};})()");
+    }
+
+    /**
+     * Check a marking guide criterion's score.
+     *
+     * @Then /^the rubric score for "(?P<criterion>(?:[^"]|\\")*)" should be "(?P<score>[^"]*)"$/
+     * @param string $criterion The criterion's short name.
+     * @param string $score The expected score, empty for none.
+     */
+    public function the_rubric_score_for_should_be(string $criterion, string $score): void {
+        $xpath = $this->criterion_row_xpath($criterion) . "//input[@data-criterionid and not(@data-levelid)]";
+        $actual = (string) $this->find('xpath', $xpath)->getValue();
+        if ($actual !== $score) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                'The score is "' . $actual . '", not "' . $score . '".',
+                $this->getSession(),
+            );
+        }
+    }
+
+    /**
+     * Open the overall feedback section if it is folded.
+     *
+     * @When /^I expand the overall feedback$/
+     */
+    public function i_expand_the_overall_feedback(): void {
+        $this->evaluate_script("(function(){var h=document.querySelector("
+            . "'[data-region=\"overall-feedback-section\"] [data-bs-toggle=\"collapse\"]');"
+            . "if(h.getAttribute('aria-expanded')!=='true'){h.click();}return true;})()");
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * Empty the overall feedback editor behind the teacher's back, as a browser does when an editor's frame is
+     * loaded again: nothing the teacher did, so no event says so.
+     *
+     * @When /^the overall feedback editor loses its text$/
+     */
+    public function the_overall_feedback_editor_loses_its_text(): void {
+        $this->i_click_in_the_overall_feedback_editor();
+        $this->evaluate_script("(function(){var t=document.querySelector('[data-action=\"feedback-input\"]');"
+            . "window.tinymce.get(t.id).getBody().innerHTML='';document.activeElement.blur();return true;})()");
+    }
+
+    /**
+     * Delete everything in the overall feedback editor, as the teacher.
+     *
+     * @When /^I clear the overall feedback editor$/
+     */
+    public function i_clear_the_overall_feedback_editor(): void {
+        $this->i_click_in_the_overall_feedback_editor();
+        $this->evaluate_script("(function(){var t=document.querySelector('[data-action=\"feedback-input\"]');"
+            . "var ed=window.tinymce.get(t.id);ed.execCommand('SelectAll');ed.execCommand('Delete');return true;})()");
     }
 }
