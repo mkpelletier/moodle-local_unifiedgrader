@@ -28,6 +28,7 @@
     }
 }}
 <div class="ug-dates-footer">
+    <div class="alert alert-danger py-2 mb-0 w-100" role="alert" data-region="dates-error" hidden></div>
     {{#canremoveall}}
     <button type="button" class="btn btn-link ug-dates-removeall" data-action="removeall"{{^hasany}} disabled{{/hasany}}>
         {{#str}} dates_remove_all, local_unifiedgrader {{/str}}

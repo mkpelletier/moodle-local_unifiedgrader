@@ -40,6 +40,24 @@ Feature: Finding comment library comments by typing
     When I press the enter key
     Then the remark for "Argumentation" should be "Your thesis is weak and needs a clearer claim."
 
+  Scenario: Deleting a comment is confirmed in the library itself, not in a dialogue on top of it
+    Given a marking guide is attached to "Essay 1" with criteria:
+      | shortname     | maxscore |
+      | Argumentation | 10       |
+    When I am on the Unified Grader for activity "Essay 1"
+    And the marking panel has loaded
+    And I open the comment library for "Argumentation"
+    And I click on "Manage Library" "button"
+    And I set the field "Search comments…" in the ".modal.show" "css_element" to "structure"
+    And I click on "[data-region='clib-comment-list'] .btn-outline-danger" "css_element"
+    Then I should see "Are you sure you want to delete this comment?" in the "[data-region='clib-ask']" "css_element"
+    When I click on "Cancel" "button" in the "[data-region='clib-ask']" "css_element"
+    Then "[data-region='clib-ask']" "css_element" should not exist
+    And I should see "Great structure throughout." in the "[data-region='clib-comment-list']" "css_element"
+    When I click on "[data-region='clib-comment-list'] .btn-outline-danger" "css_element"
+    And I click on "Delete" "button" in the "[data-region='clib-ask']" "css_element"
+    Then I should not see "Great structure throughout." in the "[data-region='clib-comment-list']" "css_element"
+
   Scenario: Escape clears the search, then closes the popout
     Given a marking guide is attached to "Essay 1" with criteria:
       | shortname     | maxscore |

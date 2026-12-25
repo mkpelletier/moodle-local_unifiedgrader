@@ -261,6 +261,26 @@ class DatesDialogue {
     }
 
     /**
+     * Show an error in the footer, or take the last one away. A message box would be a dialogue on top of this one.
+     *
+     * @param {Error|null} error The error, or null for none.
+     */
+    async showError(error) {
+        const box = this.modal.getRoot()[0].querySelector('[data-region="dates-error"]');
+        if (!box) {
+            return;
+        }
+        box.hidden = !error;
+        box.textContent = '';
+        if (error) {
+            window.console.warn('[dates dialogue]', error);
+            box.textContent = error.errorcode && error.message
+                ? error.message
+                : await getString('error_network', 'local_unifiedgrader');
+        }
+    }
+
+    /**
      * Change the extension and ask what it means for the student.
      *
      * @param {string} ext Local date-time, or '' for none.
@@ -278,7 +298,7 @@ class DatesDialogue {
             }
             this.preview = preview;
         } catch (error) {
-            Notification.exception(error);
+            this.showError(error);
         }
         await this.renderBody();
     }
@@ -314,6 +334,7 @@ class DatesDialogue {
             return;
         }
         const {action, key} = button.dataset;
+        this.showError(null);
         if (action === 'preset') {
             const target = addDays(this.data.extension.classvalue, parseInt(button.dataset.days, 10));
             await this.setExtension(this.ext === target ? '' : target);
@@ -376,7 +397,7 @@ class DatesDialogue {
             this.modal.destroy();
         } catch (error) {
             button.disabled = false;
-            Notification.exception(error);
+            this.showError(error);
         }
     }
 }

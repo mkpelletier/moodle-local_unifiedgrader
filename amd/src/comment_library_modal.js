@@ -28,25 +28,106 @@
 import Modal from 'core/modal';
 import Templates from 'core/templates';
 import Ajax from 'core/ajax';
-import Notification from 'core/notification';
 import {get_string as getString} from 'core/str';
 import Config from 'core/config';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
 
 /**
- * Handle AJAX or other errors gracefully.
- * Network errors (server unreachable) produce blank Notification.exception modals
- * because they lack errorcode/message. This wrapper shows a friendly alert instead.
+ * Show an error at the top of the library. A message box would be a dialogue on top of this dialogue.
  *
- * @param {*} err Error object.
+ * @param {*} err Error object. A network error (server unreachable) has no errorcode or useful message.
  */
-const _handleError = (err) => {
-    if (err && (err.errorcode || err.debuginfo)) {
-        Notification.exception(err);
-    } else {
-        Notification.alert(getString('error'), getString('error_network', 'local_unifiedgrader'));
-        window.console.warn('[comment_library_modal] Network error:', err);
+const _handleError = async(err) => {
+    const known = err && err.message && (err.errorcode || err.debuginfo);
+    const text = known ? err.message : await getString('error_network', 'local_unifiedgrader');
+    window.console.warn('[comment_library_modal]', err);
+    if (!_root) {
+        return; // Closed meanwhile.
     }
+    _clearError();
+    const box = document.createElement('div');
+    box.className = 'alert alert-danger py-2';
+    box.setAttribute('role', 'alert');
+    box.dataset.region = 'clib-error';
+    box.textContent = text;
+    _root.prepend(box);
+    box.scrollIntoView({block: 'nearest'});
+};
+
+/**
+ * Take the last error away.
+ */
+const _clearError = () => {
+    _root?.querySelector('[data-region="clib-error"]')?.remove();
+};
+
+/**
+ * Ask a question in place, under the item it is about. A confirm box would be a dialogue on top of this dialogue.
+ *
+ * @param {HTMLElement} item The comment or tag the question is about.
+ * @param {object} question The question.
+ * @param {string} question.text What to ask.
+ * @param {string} question.confirm The label of the button that goes ahead.
+ * @param {string} [question.style] The style of that button.
+ * @param {boolean} [question.input] Whether there is something to write as well.
+ * @return {Promise<string|null>} What was written ('' for nothing), or null when cancelled.
+ */
+const _ask = async(item, {text, confirm, style = 'btn-danger', input = false}) => {
+    const cancelText = await getString('cancel', 'local_unifiedgrader');
+    const from = document.activeElement;
+    // One question at a time.
+    _root?.querySelectorAll('[data-region="clib-ask"]').forEach((other) => other.remove());
+
+    const box = document.createElement('div');
+    box.className = 'border rounded bg-light p-2 my-1 small';
+    box.dataset.region = 'clib-ask';
+    const id = 'clib-ask-' + Date.now();
+    const label = document.createElement(input ? 'label' : 'p');
+    label.className = 'd-block mb-2';
+    label.id = id + '-text';
+    label.textContent = text;
+    box.setAttribute('role', 'group');
+    box.setAttribute('aria-labelledby', label.id);
+    box.appendChild(label);
+    let field = null;
+    if (input) {
+        field = document.createElement('textarea');
+        field.className = 'form-control form-control-sm mb-2';
+        field.rows = 2;
+        field.id = id;
+        label.htmlFor = id;
+        box.appendChild(field);
+    }
+    const buttons = document.createElement('div');
+    buttons.className = 'd-flex flex-wrap gap-1';
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'btn btn-sm ' + style;
+    go.dataset.action = 'clib-ask-confirm';
+    go.textContent = confirm;
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'btn btn-sm btn-outline-secondary';
+    cancel.dataset.action = 'clib-ask-cancel';
+    cancel.textContent = cancelText;
+    buttons.append(go, cancel);
+    box.appendChild(buttons);
+    item.after(box);
+    (field ?? go).focus();
+    box.scrollIntoView({block: 'nearest'});
+
+    return new Promise((resolve) => {
+        go.addEventListener('click', () => {
+            const written = field ? field.value.trim() : '';
+            box.remove();
+            resolve(written);
+        });
+        cancel.addEventListener('click', () => {
+            box.remove();
+            from?.focus?.();
+            resolve(null);
+        });
+    });
 };
 
 /** @type {string} The current course code for new comments. */
@@ -702,7 +783,7 @@ const _commentCard = (comment) => {
         deleteBtn.title = s;
         return s;
     }).catch(() => {});
-    deleteBtn.addEventListener('click', () => _handleDelete(comment.id));
+    deleteBtn.addEventListener('click', () => _handleDelete(comment.id, card));
 
     // Suggest-as-system-default button. Hidden once a proposal is already
     // pending OR has been approved (no point letting a teacher re-submit).
@@ -719,7 +800,7 @@ const _commentCard = (comment) => {
             suggestBtn.title = s;
             return s;
         }).catch(() => {});
-        suggestBtn.addEventListener('click', () => _handleSuggest(comment));
+        suggestBtn.addEventListener('click', () => _handleSuggest(comment, card));
     }
 
     actions.appendChild(editBtn);
@@ -1024,10 +1105,14 @@ const _realCourseCode = (value) => {
  * Delete a comment after confirmation.
  *
  * @param {number} commentid Comment ID.
+ * @param {HTMLElement} card The comment on screen.
  */
-const _handleDelete = async(commentid) => {
-    const msg = await getString('clib_confirm_delete', 'local_unifiedgrader');
-    if (!window.confirm(msg)) {
+const _handleDelete = async(commentid, card) => {
+    const [text, confirm] = await Promise.all([
+        getString('clib_confirm_delete', 'local_unifiedgrader'),
+        getString('delete', 'local_unifiedgrader'),
+    ]);
+    if (await _ask(card, {text, confirm}) === null) {
         return;
     }
     try {
@@ -1059,26 +1144,28 @@ const _toggleShare = async(comment) => {
 };
 
 /**
- * Submit the teacher's comment to the admin review queue. Prompts for an
- * optional rationale via window.prompt — keeping the UI footprint minimal.
+ * Submit the teacher's comment to the admin review queue. Asks for an
+ * optional rationale under the comment.
  * The proposal will surface to admins on the Manage System Defaults page;
  * the teacher's card gains a "Pending review" badge until a decision is made.
  *
  * @param {object} comment Comment data.
+ * @param {HTMLElement} card The comment on screen.
  */
-const _handleSuggest = async(comment) => {
-    const promptMsg = await getString('clib_suggest_rationale_prompt', 'local_unifiedgrader');
-    // window.prompt returns null on cancel, '' on empty submit. Treat null as
-    // "user changed their mind" — don't submit. Empty string is a valid
-    // no-rationale submission.
-    const rationale = window.prompt(promptMsg, '');
+const _handleSuggest = async(comment, card) => {
+    const [text, confirm] = await Promise.all([
+        getString('clib_suggest_rationale_prompt', 'local_unifiedgrader'),
+        getString('clib_suggest_as_system', 'local_unifiedgrader'),
+    ]);
+    // Null is "changed their mind"; an empty string is a valid submission without a rationale.
+    const rationale = await _ask(card, {text, confirm, style: 'btn-primary', input: true});
     if (rationale === null) {
         return;
     }
     try {
         await ajax('local_unifiedgrader_submit_library_proposal', {
             commentid: comment.id,
-            rationale: rationale.trim(),
+            rationale,
         });
         await _loadAll();
     } catch (err) {
@@ -1309,8 +1396,11 @@ const _showTagManager = () => {
             delTagBtn.className = 'btn btn-sm btn-link text-danger p-0';
             delTagBtn.innerHTML = '<i class="fa fa-trash"></i>';
             delTagBtn.addEventListener('click', async() => {
-                const msg = await getString('clib_confirm_delete_tag', 'local_unifiedgrader');
-                if (window.confirm(msg)) {
+                const [text, confirm] = await Promise.all([
+                    getString('clib_confirm_delete_tag', 'local_unifiedgrader'),
+                    getString('delete', 'local_unifiedgrader'),
+                ]);
+                if (await _ask(item, {text, confirm}) !== null) {
                     try {
                         await ajax('local_unifiedgrader_delete_library_tag', {tagid: tag.id});
                         await _loadAll();

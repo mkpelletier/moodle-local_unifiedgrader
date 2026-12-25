@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Changed: no dialogue on top of a dialogue
+
+- In the comment library, deleting a comment or tag and suggesting a comment as a system default are confirmed under the comment or tag itself. Errors are shown at the top of the library.
+- In "Dates & extensions", errors are shown above the buttons.
+
+### Changed
+
+- Help callouts, the help menu and quotes no longer have a coloured bar at the side.
+
 ## v3.3.2 (2026122502)
 
 ### Fixed: overall feedback lost by a second save
