@@ -27,13 +27,18 @@ import Notification from 'core/notification';
 import ModalEvents from 'core/modal_events';
 import ModalSaveCancel from 'core/modal_save_cancel';
 import Pending from 'core/pending';
+import UserDate from 'core/user_date';
 import {get_string as getString, get_strings as getStrings} from 'core/str';
 import {getInstanceForElementId, setupForTarget} from 'editor_tiny/editor';
 import CommentLibraryPopout from 'local_unifiedgrader/components/comment_library_popout';
+import {enableLibraryTrigger} from 'local_unifiedgrader/lib/library_trigger';
 import PenaltyPopout from 'local_unifiedgrader/components/penalty_popout';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
 import {confirmLeavingSuggestions, createRichTextEditor, htmlToText, textToHtml} from 'local_unifiedgrader/grader_api';
+import {
+    MIN_TYPEAHEAD, TYPEAHEAD_LIMIT, currentLine, renderHighlighted, replaceCurrentLine, searchComments, truncate,
+} from 'local_unifiedgrader/lib/library_search';
 
 export default class extends BaseComponent {
 
@@ -79,6 +84,7 @@ export default class extends BaseComponent {
             PLAGIARISM_ACTIONS: '[data-region="plagiarism-actions"]',
             FEEDBACK_DISPLAY: '[data-region="feedback-display"]',
             FEEDBACK_DISPLAY_CONTENT: '[data-region="feedback-display-content"]',
+            FEEDBACK_LAST_SAVED: '[data-region="feedback-lastsaved"]',
             FEEDBACK_EDITOR_WRAPPER: '[data-region="feedback-editor-wrapper"]',
             EDIT_FEEDBACK_BTN: '[data-action="edit-feedback"]',
             DELETE_FEEDBACK_BTN: '[data-action="delete-feedback"]',
@@ -347,6 +353,8 @@ export default class extends BaseComponent {
         // Initialise comment library popout.
         const coursecode = state.activity?.coursecode || '';
         this._clibPopout = new CommentLibraryPopout(coursecode, () => this._lastFocusedField);
+        // Backslash suggestions from the same library in every rich text editor.
+        enableLibraryTrigger(() => this._clibPopout.getComments());
 
         // Attach toggle handlers to all comment library icon buttons.
         this.element.querySelectorAll('[data-action="toggle-comment-library"]').forEach((btn) => {
@@ -1212,12 +1220,53 @@ export default class extends BaseComponent {
                 // Force browsers to initialise media elements created via innerHTML.
                 displayContent.querySelectorAll('audio, video').forEach(el => el.load());
             }
+            this._renderLastSaved(state);
         } else {
             // Edit mode: hide banner, show editor.
             display.classList.add('d-none');
             editorWrapper.classList.remove('d-none');
         }
         this._feedbackChanged();
+    }
+
+    /**
+     * Show when, and by whom, the grade and feedback were last saved, under the saved feedback.
+     *
+     * @param {object} state Current state.
+     */
+    async _renderLastSaved(state) {
+        const el = this.getElement(this.selectors.FEEDBACK_LAST_SAVED);
+        if (!el) {
+            return;
+        }
+        const time = parseInt(state.grade?.timegraded, 10) || 0;
+        const name = state.grade?.gradername || '';
+        const token = time + '|' + name;
+        el.dataset.token = token;
+        if (!time) {
+            el.classList.add('d-none');
+            el.textContent = '';
+            return;
+        }
+        const pending = new Pending('local_unifiedgrader/marking_panel:lastsaved');
+        try {
+            const [when] = await UserDate.get([{
+                timestamp: time,
+                format: await getString('strftimedatetimeshort', 'core_langconfig'),
+            }]);
+            const text = name
+                ? await getString('feedback_lastsaved_by', 'local_unifiedgrader', {time: when, name})
+                : await getString('feedback_lastsaved', 'local_unifiedgrader', when);
+            // A newer student or save may have rendered while the strings loaded.
+            if (el.dataset.token === token) {
+                el.textContent = text;
+                el.classList.remove('d-none');
+            }
+        } catch {
+            el.classList.add('d-none');
+        } finally {
+            pending.resolve();
+        }
     }
 
     /**
@@ -3742,8 +3791,10 @@ export default class extends BaseComponent {
     /**
      * Attach autocomplete from the comment library to a plain textarea.
      *
-     * Shows a dropdown of matching library comments as the user types (min 2 chars).
-     * Supports keyboard navigation (ArrowUp/Down, Enter, Escape) and mouse selection.
+     * Shows a dropdown of library comments matching the line being typed (min 2
+     * chars), so a box that already holds comments still gets suggestions for the
+     * next line. A choice replaces only that line. Supports keyboard navigation
+     * (ArrowUp/Down, Enter, Escape) and mouse selection.
      *
      * @param {HTMLTextAreaElement} textarea The textarea element.
      */
@@ -3775,15 +3826,12 @@ export default class extends BaseComponent {
         };
 
         const show = async(query) => {
-            if (!query || query.length < 2) {
+            if (!query || query.trim().length < MIN_TYPEAHEAD) {
                 close();
                 return;
             }
             const comments = await this._clibPopout.getComments();
-            const lower = query.toLowerCase();
-            const matches = comments.filter(
-                (c) => c.content.toLowerCase().includes(lower)
-            ).slice(0, 6);
+            const matches = searchComments(comments, query, TYPEAHEAD_LIMIT);
 
             if (matches.length === 0) {
                 close();
@@ -3801,26 +3849,11 @@ export default class extends BaseComponent {
                 item.className = 'ug-ac-item';
                 item.dataset.index = idx;
 
-                const contentLower = comment.content.toLowerCase();
-                const matchStart = contentLower.indexOf(lower);
-                const displayText = comment.content.length > 100
-                    ? comment.content.substring(0, 100) + '...' : comment.content;
-                if (matchStart >= 0 && matchStart < displayText.length) {
-                    const matchEnd = Math.min(matchStart + query.length, displayText.length);
-                    item.appendChild(document.createTextNode(displayText.substring(0, matchStart)));
-                    const strong = document.createElement('strong');
-                    strong.textContent = displayText.substring(matchStart, matchEnd);
-                    item.appendChild(strong);
-                    item.appendChild(document.createTextNode(displayText.substring(matchEnd)));
-                } else {
-                    item.textContent = displayText;
-                }
+                renderHighlighted(item, truncate(comment.content, 100), query);
 
                 item.addEventListener('mousedown', (ev) => {
                     ev.preventDefault();
-                    textarea.value = comment.content;
-                    textarea.dispatchEvent(new Event('input', {bubbles: true}));
-                    close();
+                    choose(comment.content);
                     textarea.focus();
                 });
                 item.addEventListener('mouseenter', () => {
@@ -3833,8 +3866,20 @@ export default class extends BaseComponent {
             });
         };
 
+        // A choice fires 'input' itself; this stops that input reopening the list
+        // on the comment just chosen.
+        let choosing = false;
+        const choose = (content) => {
+            choosing = true;
+            replaceCurrentLine(textarea, content);
+            choosing = false;
+            close();
+        };
+
         textarea.addEventListener('input', () => {
-            show(textarea.value.trim());
+            if (!choosing) {
+                show(currentLine(textarea).text);
+            }
         });
 
         textarea.addEventListener('blur', () => {
@@ -3864,10 +3909,10 @@ export default class extends BaseComponent {
                 e.preventDefault();
                 e.stopPropagation();
                 if (currentMatches[acIndex]) {
-                    textarea.value = currentMatches[acIndex].content;
-                    textarea.dispatchEvent(new Event('input', {bubbles: true}));
+                    choose(currentMatches[acIndex].content);
+                } else {
+                    close();
                 }
-                close();
                 return;
             }
             if (e.key === 'Escape') {

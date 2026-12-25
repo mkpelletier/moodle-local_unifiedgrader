@@ -156,6 +156,8 @@ export const init = (containerId) => {
             files: [],
             onlinetext: '',
             onlinetexthtml: '',
+            // The online text could not be converted to PDF, so it shows without the drawing tools.
+            onlinetextpdffailed: false,
             timecreated: 0,
             timemodified: 0,
             attemptnumber: 0,
@@ -176,6 +178,8 @@ export const init = (containerId) => {
             gradingdefinition: previewdefinition,
             timegraded: 0,
             grader: 0,
+            // Name of the marker who last saved; '' when unknown.
+            gradername: '',
         },
         notes: [],
         penalties: [],

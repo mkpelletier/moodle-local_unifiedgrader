@@ -1880,6 +1880,19 @@ export default class extends BaseComponent {
         body.innerHTML = html;
         page.appendChild(body);
         slot.appendChild(page);
+        // The site shows online text as a PDF, but this one could not be converted:
+        // say why the drawing tools are missing.
+        if (this.reactive.state.submission?.onlinetextpdffailed) {
+            const notice = document.createElement('div');
+            notice.className = 'alert alert-info small py-2 px-3 mb-2';
+            notice.setAttribute('role', 'status');
+            notice.dataset.region = 'onlinetext-pdf-notice';
+            getString('onlinetext_pdf_unavailable', 'local_unifiedgrader').then((s) => {
+                notice.textContent = s;
+                return s;
+            }).catch(() => {});
+            view.appendChild(notice);
+        }
         view.appendChild(slot);
         view.classList.remove('d-none');
     }

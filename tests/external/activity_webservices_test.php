@@ -241,6 +241,30 @@ final class activity_webservices_test extends \advanced_testcase {
         $this->assertIsInt($cleaned['feedbackformat']);
         $this->assertIsInt($cleaned['timegraded']);
         $this->assertIsInt($cleaned['grader']);
+        // Ungraded: no marker, but the field is there, so the grader never keeps a previous student's.
+        $this->assertSame('', $cleaned['gradername']);
+    }
+
+    /**
+     * Test get_grade_data names the marker who saved, for the overall feedback's "Last saved".
+     */
+    public function test_get_grade_data_names_the_marker(): void {
+        $this->resetAfterTest();
+
+        $plugingen = $this->getDataGenerator()->get_plugin_generator('local_unifiedgrader');
+        $scenario = $this->create_scenario();
+
+        $this->setUser($scenario->students[0]);
+        $plugingen->create_assign_submission($scenario->activity, $scenario->students[0]->id);
+
+        $this->setUser($scenario->teacher);
+        $adapter = \local_unifiedgrader\adapter\adapter_factory::create($scenario->cm->id);
+        $adapter->save_grade($scenario->students[0]->id, 70.0, '<p>Good start.</p>');
+
+        $result = get_grade_data::execute($scenario->cm->id, $scenario->students[0]->id);
+
+        $this->assertEquals($scenario->teacher->id, $result['grader']);
+        $this->assertSame(fullname($scenario->teacher, true), $result['gradername']);
     }
 
     /**

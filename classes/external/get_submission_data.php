@@ -143,6 +143,12 @@ class get_submission_data extends external_api {
                 VALUE_DEFAULT,
                 ''
             ),
+            'onlinetextpdffailed' => new external_value(
+                PARAM_BOOL,
+                'Online text was to be shown as a PDF but could not be converted',
+                VALUE_DEFAULT,
+                false
+            ),
             'timecreated' => new external_value(PARAM_INT, 'Time created'),
             'timemodified' => new external_value(PARAM_INT, 'Time modified'),
             'submittedat' => new external_value(

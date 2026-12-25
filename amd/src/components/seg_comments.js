@@ -46,6 +46,10 @@ import {get_string as getString} from 'core/str';
 import Ajax from 'core/ajax';
 import Notification from 'core/notification';
 import renderDocInfo from '../lib/doc_info';
+import {cursorFor} from '../lib/tool_cursors';
+import {
+    MIN_TYPEAHEAD, currentLine, renderHighlighted, replaceCurrentLine, searchComments, truncate,
+} from '../lib/library_search';
 
 /** Class on a translated phrase span (the click/hit target). */
 const SEG_CLASS = 'local-unifiedgrader-seg';
@@ -1055,6 +1059,7 @@ export default class extends BaseComponent {
         // click lands cleanly on a phrase.
         this._root?.classList.toggle('local-unifiedgrader-seg-marking',
             tool !== 'select' && tool !== 'comment');
+        this._applyToolCursor();
         // A canvas tool (shape/pen) hands the pointer to the Fabric canvas: our
         // overlay marks must not intercept draws, and the PDF viewer swaps its own
         // tool + disables the text layer (via its onToolChange plumbing).
@@ -1078,6 +1083,25 @@ export default class extends BaseComponent {
             this._requestPdfTextSelect(true);
         }
         this._updateHistoryButtons();
+    }
+
+    /**
+     * Show the active tool in the mouse cursor over the text (#33). The cursor goes
+     * in a CSS variable on the preview, read by the text views and the PDF text
+     * layer; the Fabric canvas sets its own for the drawing tools.
+     */
+    _applyToolCursor() {
+        const root = this._root;
+        if (!root) {
+            return;
+        }
+        const on = this._tool !== 'select' && !this._isCanvasTool();
+        root.classList.toggle('local-unifiedgrader-toolcursor', on);
+        if (on) {
+            root.style.setProperty('--ug-tool-cursor', cursorFor(this._tool));
+        } else {
+            root.style.removeProperty('--ug-tool-cursor');
+        }
     }
 
     /**
@@ -2518,8 +2542,9 @@ export default class extends BaseComponent {
     }
 
     /**
-     * Build the comment-library section (tag chips + list). Clicking an entry fills
-     * the composer textarea so the grader can use or tweak it.
+     * Build the comment-library section (tag chips + list). Typing in the composer
+     * narrows the list to comments matching the line being typed; arrows pick one
+     * and Enter puts it in place of that line, as a click on an entry does.
      * @param {HTMLTextAreaElement} textarea The composer textarea.
      * @return {HTMLElement}
      */
@@ -2534,16 +2559,66 @@ export default class extends BaseComponent {
         section.appendChild(list);
 
         let activeTag = 0;
+        // Type-ahead state: the line looked up, the arrowed-to entry (-1 = none, so
+        // Enter still starts a new line), and whether a choice has closed the lookup
+        // until the next keystroke.
+        let query = '';
+        let activeIdx = -1;
+        let dismissed = false;
+        let shown = [];
+        const choose = (content) => {
+            replaceCurrentLine(textarea, content);
+            dismissed = true;
+            activeIdx = -1;
+            rerender();
+            textarea.focus();
+        };
         const rerender = () => {
             this._renderLibTags(tags, activeTag, (id) => {
                 activeTag = id;
+                activeIdx = -1;
                 rerender();
             });
-            this._renderLibList(list, activeTag, (content) => {
-                textarea.value = content;
-                textarea.focus();
-            });
+            const lookup = !dismissed && query.trim().length >= MIN_TYPEAHEAD ? query : '';
+            shown = this._renderLibList(list, activeTag, choose, lookup, activeIdx);
         };
+        const highlight = (idx) => {
+            activeIdx = idx;
+            const items = list.querySelectorAll('.picker-comment-item');
+            items.forEach((el, i) => el.classList.toggle('active', i === idx));
+            items[idx]?.scrollIntoView({block: 'nearest'});
+        };
+
+        textarea.addEventListener('input', () => {
+            query = currentLine(textarea).text;
+            dismissed = false;
+            activeIdx = -1;
+            if (this._libraryLoaded) {
+                rerender();
+            }
+        });
+        // Registered before the composer's own keydown handler, so a key used here
+        // stops there (stopImmediatePropagation) and never saves or closes.
+        textarea.addEventListener('keydown', (ev) => {
+            const lookingUp = !dismissed && query.trim().length >= MIN_TYPEAHEAD && shown.length > 0;
+            if (!lookingUp) {
+                return;
+            }
+            if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+                const step = ev.key === 'ArrowDown' ? 1 : -1;
+                highlight(Math.min(Math.max(activeIdx + step, 0), shown.length - 1));
+            } else if (ev.key === 'Enter' && !ev.ctrlKey && !ev.metaKey && activeIdx >= 0) {
+                choose(shown[activeIdx].content);
+            } else if (ev.key === 'Escape') {
+                dismissed = true;
+                activeIdx = -1;
+                rerender();
+            } else {
+                return;
+            }
+            ev.preventDefault();
+            ev.stopImmediatePropagation();
+        });
 
         if (this._libraryLoaded) {
             rerender();
@@ -2614,27 +2689,42 @@ export default class extends BaseComponent {
      * @param {HTMLElement} container The list container.
      * @param {number} activeTag The active tag id.
      * @param {Function} onSelect Called with the chosen comment content.
+     * @param {string} [query] Words to match, '' for the whole list.
+     * @param {number} [activeIdx] The highlighted entry, -1 for none.
+     * @return {Array} The comments shown, in order.
      */
-    _renderLibList(container, activeTag, onSelect) {
+    _renderLibList(container, activeTag, onSelect, query = '', activeIdx = -1) {
         container.innerHTML = '';
         let items = this._library;
         if (activeTag) {
             items = items.filter((c) => c.tagids && c.tagids.includes(activeTag));
         }
+        items = searchComments(items, query);
         if (!items.length) {
             const empty = document.createElement('div');
             empty.className = 'picker-empty';
             empty.textContent = '—';
+            if (query) {
+                this._str('clib_no_matches', 'No matching comments.').then((s) => {
+                    empty.textContent = s;
+                    return s;
+                }).catch(() => {});
+            }
             container.appendChild(empty);
-            return;
+            return items;
         }
-        items.forEach((c) => {
+        items.forEach((c, idx) => {
             const item = document.createElement('div');
-            item.className = 'picker-comment-item';
-            item.textContent = c.content.length > 120 ? c.content.slice(0, 120) + '…' : c.content;
-            item.addEventListener('click', () => onSelect(c.content));
+            item.className = 'picker-comment-item' + (idx === activeIdx ? ' active' : '');
+            renderHighlighted(item, truncate(c.content, 120), query);
+            // Mousedown, not click: keep the textarea's cursor, which says which line to replace.
+            item.addEventListener('mousedown', (ev) => {
+                ev.preventDefault();
+                onSelect(c.content);
+            });
             container.appendChild(item);
         });
+        return items;
     }
 
     // --- Persistence ------------------------------------------------------------

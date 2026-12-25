@@ -40,6 +40,7 @@ import PdflibLoader from 'local_unifiedgrader/lib/pdflib_loader';
 import * as DirtyTracker from 'local_unifiedgrader/dirty_tracker';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
 import {findRange, markInTextLayer, clearMarks} from 'local_unifiedgrader/lib/text_locate';
+import {cursorFor} from 'local_unifiedgrader/lib/tool_cursors';
 
 /** @type {number[]} Available zoom levels as multipliers. */
 const ZOOM_LEVELS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
@@ -1084,6 +1085,7 @@ export default class PdfViewer extends BaseComponent {
                     return;
                 }
                 this._currentTool = tool;
+                this._applyTextToolCursor();
                 // Text-driven tools (plain select, highlight, strikethrough) all
                 // need PDF.js's text layer interactable so the browser can build
                 // a Selection. The text-line annotation tools also need our
@@ -1882,6 +1884,20 @@ export default class PdfViewer extends BaseComponent {
     }
 
     /**
+     * Show this viewer's own text highlight or strike-out in the cursor (#33). The
+     * stylesheet reads --ug-tool-cursor over the pages; with another tool it is left
+     * to the text-anchored tool strip, which sets it on the preview.
+     */
+    _applyTextToolCursor() {
+        const tool = this._currentTool;
+        if (tool === 'texthighlight' || tool === 'strikethrough') {
+            this.element.style.setProperty('--ug-tool-cursor', cursorFor(tool, {color: this._currentColor || ''}));
+        } else {
+            this.element.style.removeProperty('--ug-tool-cursor');
+        }
+    }
+
+    /**
      * Apply text selectability to all rendered page slots.
      *
      * @param {boolean} enabled Whether text selection should be enabled.
@@ -1914,10 +1930,11 @@ export default class PdfViewer extends BaseComponent {
         textLayerDiv.style.userSelect = enabled ? 'text' : 'none';
         textLayerDiv.style.webkitUserSelect = enabled ? 'text' : 'none';
 
+        // The cursor comes from the stylesheet, which follows the tool (#33).
         const spans = textLayerDiv.querySelectorAll('span');
         spans.forEach((span) => {
             span.style.pointerEvents = enabled ? 'auto' : '';
-            span.style.cursor = enabled ? 'text' : '';
+            span.style.cursor = '';
             span.style.userSelect = enabled ? 'text' : '';
             span.style.webkitUserSelect = enabled ? 'text' : '';
         });

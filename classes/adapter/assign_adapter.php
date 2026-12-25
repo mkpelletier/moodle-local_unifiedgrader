@@ -532,10 +532,15 @@ class assign_adapter extends base_adapter {
 
         // When the "Render online text as PDF" setting is enabled and there is
         // online text, generate a PDF so the teacher can annotate it.
+        // When it cannot be made, the text shows inline without the drawing tools,
+        // and the grader says why.
+        $onlinetextpdffailed = false;
         if (!empty($onlinetext) && get_config('local_unifiedgrader', 'onlinetext_as_pdf')) {
             $pdffile = $this->get_onlinetext_pdf($submission, $onlinetext);
             if ($pdffile) {
                 array_unshift($files, $pdffile);
+            } else {
+                $onlinetextpdffailed = true;
             }
         }
 
@@ -553,6 +558,7 @@ class assign_adapter extends base_adapter {
             'files' => $files,
             'onlinetext' => $onlinetext,
             'onlinetexthtml' => $this->get_onlinetext_html($submission),
+            'onlinetextpdffailed' => $onlinetextpdffailed,
             'timecreated' => (int) $submission->timecreated,
             'timemodified' => (int) $submission->timemodified,
             // Canonical "when was this submitted, for lateness purposes"

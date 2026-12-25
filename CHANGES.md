@@ -1,5 +1,26 @@
 # Changelog
 
+## v3.3.0 (2026122500)
+
+### Added: search the comment library as you type
+
+- The comment library popout has a search box, ready to type in as soon as it opens. It lists comments holding every word typed, in any order, ignoring case and accents. The arrow keys and Enter insert one; Escape clears the search, then closes the popout.
+- Commenting on a phrase in a PDF or online text narrows the library list to comments matching what is typed, as the in-paper comments did before (#29, #32).
+- In marking guide remarks and other plain text boxes, suggestions follow the line being typed, so they keep coming for each new line in a box that already has text. A choice replaces only that line (#29).
+- In the overall feedback and other rich text boxes, typing `\` and a few words lists matching comments at the cursor.
+
+### Added: when the feedback was last saved
+
+- Under saved overall feedback: "Last saved", with the date, time and the marker's name where it is recorded (#31).
+
+### Added: the cursor shows the annotation tool
+
+- With an annotation tool picked, the mouse cursor shows it: a highlighter, a pencil in the pen's colour, a speech bubble for comments, a struck-through text cursor, or a crosshair with the tick, cross, query, stamp or shape about to be placed (#33).
+
+### Added: why online text has no drawing tools
+
+- When the site shows online text as a PDF but this text could not be converted, a notice above it says why the move, shape and pen tools are missing. Text marks and comments still work.
+
 ## v3.2.5 (2026122000)
 
 ### Fixed: text inserted into an older editor

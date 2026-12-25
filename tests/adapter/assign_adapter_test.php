@@ -320,6 +320,8 @@ final class assign_adapter_test extends \advanced_testcase {
         $this->assertSame($tries, $DB->count_records('file_conversion'));
         $this->assertStringContainsString('My essay.', $data['onlinetext']);
         $this->assertSame([], $data['files']);
+        // The grader says why the drawing tools are missing.
+        $this->assertTrue($data['onlinetextpdffailed']);
 
         // Another version of the submission is tried.
         $submission->timemodified++;
@@ -365,7 +367,25 @@ final class assign_adapter_test extends \advanced_testcase {
             'filearea' => 'onlinetextpdf', 'itemid' => $submission->id, 'filepath' => '/', 'filename' => 'onlinetext.pdf',
         ], '%PDF-1.4');
         conversion_failures::remember($submission, conversion_failures::SLOW);
-        $this->assertCount(1, $s->adapter->get_submission_data($studentid)['files']);
+        $data = $s->adapter->get_submission_data($studentid);
+        $this->assertCount(1, $data['files']);
+        $this->assertFalse($data['onlinetextpdffailed']);
+    }
+
+    /**
+     * With online text shown inline by choice, nothing failed: no notice.
+     */
+    public function test_onlinetext_inline_by_setting_is_not_a_failure(): void {
+        $this->resetAfterTest();
+        set_config('onlinetext_as_pdf', 0, 'local_unifiedgrader');
+        $s = $this->create_scenario();
+        $studentid = (int) $s->scenario->students[0]->id;
+        $this->setUser($s->scenario->students[0]);
+        $this->getDataGenerator()->get_plugin_generator('local_unifiedgrader')
+            ->create_assign_submission($s->scenario->activity, $studentid, '<p>My essay.</p>');
+        $this->setUser($s->scenario->teacher);
+
+        $this->assertFalse($s->adapter->get_submission_data($studentid)['onlinetextpdffailed']);
     }
 
     /**

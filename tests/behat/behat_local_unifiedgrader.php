@@ -1169,4 +1169,213 @@ class behat_local_unifiedgrader extends behat_base {
             );
         }
     }
+
+    /**
+     * Put comments in a user's comment library, filed for every course.
+     *
+     * @Given /^"(?P<username>[^"]+)" has these comments in the comment library:$/
+     * @param string $username The library's owner.
+     * @param \Behat\Gherkin\Node\TableNode $table One column, content.
+     */
+    public function user_has_these_library_comments(string $username, \Behat\Gherkin\Node\TableNode $table): void {
+        global $DB;
+        $userid = $DB->get_field('user', 'id', ['username' => $username], MUST_EXIST);
+        $now = time();
+        $order = 0;
+        foreach ($table->getHash() as $row) {
+            $DB->insert_record('local_unifiedgrader_clib', (object) [
+                'userid' => $userid,
+                'coursecode' => '',
+                'content' => $row['content'],
+                'shared' => 0,
+                'sortorder' => $order++,
+                'timecreated' => $now,
+                'timemodified' => $now,
+            ]);
+        }
+    }
+
+    /**
+     * XPath of a marking guide criterion's row.
+     *
+     * @param string $criterion The criterion's short name.
+     * @return string
+     */
+    private function criterion_row_xpath(string $criterion): string {
+        return "//div[contains(@class,'border-bottom')"
+            . " and .//div[contains(@class,'fw-bold') and normalize-space(text())="
+            . behat_context_helper::escape($this->unescape_argument($criterion))
+            . "]]";
+    }
+
+    /**
+     * Click in a marking guide criterion's remark box.
+     *
+     * @When /^I click in the remark for "(?P<criterion>(?:[^"]|\\")*)"$/
+     * @param string $criterion The criterion's short name.
+     */
+    public function i_click_in_the_remark_for(string $criterion): void {
+        $this->find('xpath', $this->criterion_row_xpath($criterion) . "//textarea[@data-criterionid]")->click();
+    }
+
+    /**
+     * Open the comment library from a marking guide criterion's speech bubble.
+     *
+     * @When /^I open the comment library for "(?P<criterion>(?:[^"]|\\")*)"$/
+     * @param string $criterion The criterion's short name.
+     */
+    public function i_open_the_comment_library_for(string $criterion): void {
+        $this->find(
+            'xpath',
+            $this->criterion_row_xpath($criterion) . "//button[@data-action='toggle-comment-library']",
+        )->click();
+        $this->wait_for_pending_js();
+    }
+
+    /**
+     * Check a marking guide criterion's remark; \n in the value stands for a line break.
+     *
+     * @Then /^the remark for "(?P<criterion>(?:[^"]|\\")*)" should be "(?P<value>(?:[^"]|\\")*)"$/
+     * @param string $criterion The criterion's short name.
+     * @param string $value The expected remark.
+     */
+    public function the_remark_for_should_be(string $criterion, string $value): void {
+        $expected = str_replace('\n', "\n", $this->unescape_argument($value));
+        $field = $this->find('xpath', $this->criterion_row_xpath($criterion) . "//textarea[@data-criterionid]");
+        $actual = $field->getValue();
+        if ($actual !== $expected) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                'The remark is "' . $actual . '", not "' . $expected . '".',
+                $this->getSession(),
+            );
+        }
+    }
+
+    /**
+     * Put the cursor at the end of the overall feedback editor.
+     *
+     * @When /^I click in the overall feedback editor$/
+     */
+    public function i_click_in_the_overall_feedback_editor(): void {
+        $js = "(function(){"
+            . "var t=document.querySelector('[data-action=\"feedback-input\"]');"
+            . "var ed=t && window.tinymce && window.tinymce.get(t.id);"
+            . "if(!ed){return false;}"
+            . "ed.focus();ed.selection.select(ed.getBody(),true);ed.selection.collapse(false);"
+            . "return true;})()";
+        if (!$this->getSession()->wait(self::get_timeout() * 1000, $js)) {
+            throw new \Behat\Mink\Exception\ExpectationException('The overall feedback editor is not ready.', $this->getSession());
+        }
+    }
+
+    /**
+     * Check the overall feedback editor's text.
+     *
+     * @Then /^the overall feedback editor should contain "(?P<text>(?:[^"]|\\")*)"$/
+     * @param string $text Text expected in the editor.
+     */
+    public function the_overall_feedback_editor_should_contain(string $text): void {
+        $text = $this->unescape_argument($text);
+        $js = "(function(){"
+            . "var t=document.querySelector('[data-action=\"feedback-input\"]');"
+            . "var ed=t && window.tinymce && window.tinymce.get(t.id);"
+            . "return ed ? ed.getContent({format:'text'}) : '';})()";
+        $content = (string) $this->evaluate_script($js);
+        if (strpos($content, $text) === false) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                'The overall feedback holds "' . $content . '", not "' . $text . '".',
+                $this->getSession(),
+            );
+        }
+    }
+
+    /**
+     * Check a chosen suggestion took the backslash that opened it away.
+     *
+     * @Then /^the overall feedback editor should not contain a backslash$/
+     */
+    public function the_overall_feedback_editor_should_not_contain_a_backslash(): void {
+        $js = "(function(){"
+            . "var t=document.querySelector('[data-action=\"feedback-input\"]');"
+            . "var ed=t && window.tinymce && window.tinymce.get(t.id);"
+            . "return ed ? ed.getContent({format:'text'}) : '';})()";
+        $content = (string) $this->evaluate_script($js);
+        if (strpos($content, '\\') !== false) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                'The overall feedback still holds a backslash: "' . $content . '".',
+                $this->getSession(),
+            );
+        }
+    }
+
+    /**
+     * Check the cursor shown over the submission's text for the tool in use (#33).
+     *
+     * @Then /^the text cursor should (?P<state>be plain|show the tool)$/
+     * @param string $state "be plain" or "show the tool".
+     */
+    public function the_text_cursor_should(string $state): void {
+        $js = "(function(){"
+            . "var p=document.querySelector('[data-region=\"preview-content\"]');"
+            . "if(!p){return 'missing';}"
+            . "var v=p.style.getPropertyValue('--ug-tool-cursor');"
+            . "var on=p.classList.contains('local-unifiedgrader-toolcursor');"
+            . "return (on && v.indexOf('data:image/svg+xml')!==-1) ? 'tool' : ((!on && !v) ? 'plain' : 'mixed');"
+            . "})()";
+        $want = $state === 'be plain' ? 'plain' : 'tool';
+        $condition = "(function(){return " . $js . "==='" . $want . "';})()";
+        if (!$this->getSession()->wait(self::get_timeout() * 1000, $condition)) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                'The text cursor is "' . $this->evaluate_script($js) . '", not "' . $want . '".',
+                $this->getSession(),
+            );
+        }
+    }
+
+    /**
+     * Check the cursor over the PDF's drawing layer for the tool in use (#33).
+     *
+     * @Then /^the drawing cursor should (?P<state>show the tool|be "(?P<cursor>[a-z-]+)")$/
+     * @param string $state What was asked.
+     * @param string $cursor A plain cursor name, when one is expected.
+     */
+    public function the_drawing_cursor_should(string $state, string $cursor = ''): void {
+        $js = "(function(){"
+            . "var w=[...document.querySelectorAll('[data-current-tool]')].pop();"
+            . "var u=w && w.querySelector('.upper-canvas');"
+            . "return u ? getComputedStyle(u).cursor : 'missing';})()";
+        $test = $cursor === ''
+            ? "(function(){return " . $js . ".indexOf('data:image/svg+xml')!==-1;})()"
+            : "(function(){return " . $js . "===" . json_encode($cursor) . ";})()";
+        if (!$this->getSession()->wait(self::get_timeout() * 1000, $test)) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                'The drawing cursor is "' . substr((string) $this->evaluate_script($js), 0, 80) . '".',
+                $this->getSession(),
+            );
+        }
+    }
+
+    /**
+     * Check the cursor over a blank part of the first PDF page, away from any word (#33).
+     *
+     * The page's bottom left corner is margin; the point is taken there, in view.
+     *
+     * @Then /^the cursor over a blank part of the PDF page should (?P<state>show the tool|be plain)$/
+     * @param string $state "show the tool" or "be plain".
+     */
+    public function the_cursor_over_blank_pdf_should(string $state): void {
+        $js = "(function(){var w=document.querySelector('[data-anchor-mode=\"pdfpage\"]');if(!w){return 'no page';}"
+            . "w.scrollIntoView({block:'end'});var r=w.getBoundingClientRect();"
+            . "var x=r.left+8,y=Math.min(r.bottom,innerHeight)-8;"
+            . "var e=document.elementFromPoint(x,y);if(!e){return 'nothing';}"
+            . "return getComputedStyle(e).cursor;})()";
+        $want = $state === 'show the tool';
+        $test = "(function(){var c=" . $js . ";return " . ($want ? "c.indexOf('data:image/svg+xml')!==-1" : "c.indexOf('data:image')===-1") . ";})()";
+        if (!$this->getSession()->wait(self::get_timeout() * 1000, $test)) {
+            throw new \Behat\Mink\Exception\ExpectationException(
+                'The cursor over a blank part of the page is "' . substr((string) $this->evaluate_script($js), 0, 60) . '".',
+                $this->getSession(),
+            );
+        }
+    }
 }

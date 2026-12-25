@@ -446,6 +446,12 @@
     scrollbar-width: thin;
 }
 
+/* A PDF page shows the annotation tool in use in the cursor, margins and gaps between
+   words included (#33); the drawing tools set their own on the Fabric canvas. */
+[data-anchor-mode="pdfpage"] {
+    cursor: var(--ug-tool-cursor, auto);
+}
+
 /* PDF.js text layer — transparent text positioned over the PDF canvas for selection. */
 [data-region="pdf-text-layer"] {
     position: absolute;
@@ -479,7 +485,8 @@
 
 [data-region="pdf-text-layer"].text-selectable span {
     pointer-events: auto;
-    cursor: text;
+    /* The tool in use (#33), else the text cursor. */
+    cursor: var(--ug-tool-cursor, text);
     -webkit-user-select: text;
     user-select: text;
 }
@@ -500,7 +507,7 @@
     bottom: 0;
     left: 0;
     z-index: 0;
-    cursor: default;
+    cursor: var(--ug-tool-cursor, default);
     pointer-events: none;
     -webkit-user-select: none;
     user-select: none;
@@ -992,7 +999,8 @@
     border-bottom: none;
 }
 
-.local-unifiedgrader-clib-popout .clib-comment-item:hover {
+.local-unifiedgrader-clib-popout .clib-comment-item:hover,
+.local-unifiedgrader-clib-popout .clib-comment-item.active {
     background-color: var(--bs-primary-bg-subtle, #cfe2ff);
 }
 
@@ -2150,7 +2158,8 @@
     border-bottom: none;
 }
 
-.local-unifiedgrader-segcomment-pop .picker-comment-item:hover {
+.local-unifiedgrader-segcomment-pop .picker-comment-item:hover,
+.local-unifiedgrader-segcomment-pop .picker-comment-item.active {
     background-color: var(--bs-primary-bg-subtle, #cfe2ff);
 }
 
@@ -2252,6 +2261,16 @@
    length to mark (a plain click marks the word/segment under the cursor). */
 .local-unifiedgrader-seg-marking .local-unifiedgrader-seg {
     cursor: pointer;
+}
+
+/* The mouse cursor shows the tool in use (#33): seg_comments puts it in
+   --ug-tool-cursor. Text only; existing marks keep their own cursor. */
+.local-unifiedgrader-toolcursor [data-anchor-mode="offset"],
+.local-unifiedgrader-toolcursor [data-anchor-mode="segment"],
+.local-unifiedgrader-toolcursor .local-unifiedgrader-translation-body,
+.local-unifiedgrader-toolcursor .local-unifiedgrader-translation-body [data-nida-seg],
+.local-unifiedgrader-toolcursor .local-unifiedgrader-seg {
+    cursor: var(--ug-tool-cursor);
 }
 
 .local-unifiedgrader-seg-marking .local-unifiedgrader-seg:hover {

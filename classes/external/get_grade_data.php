@@ -85,6 +85,8 @@ class get_grade_data extends external_api {
             $data = $adapter->get_grade_data($params['userid']);
         }
 
+        $data['gradername'] = self::grader_name((int) ($data['grader'] ?? 0), $context);
+
         // On a team assignment, what the panel's apply-to-team switch needs.
         if ($adapter instanceof \local_unifiedgrader\adapter\assign_adapter) {
             $team = $adapter->get_team_summary($params['userid'], $params['attemptnumber']);
@@ -93,6 +95,27 @@ class get_grade_data extends external_api {
             }
         }
         return $data;
+    }
+
+    /**
+     * The name of the marker who last saved the grade, shown with the time on the overall feedback.
+     *
+     * Always returned, empty when no marker was recorded: the grader merges this response into what it
+     * holds, so a field left out would keep the previous student's marker.
+     *
+     * @param int $graderid The marker's user ID; 0 or less when none was recorded.
+     * @param \context $context The activity's context.
+     * @return string
+     */
+    private static function grader_name(int $graderid, \context $context): string {
+        if ($graderid <= 0) {
+            return '';
+        }
+        $grader = \core_user::get_user($graderid);
+        if (!$grader) {
+            return '';
+        }
+        return fullname($grader, has_capability('moodle/site:viewfullnames', $context));
     }
 
     /**
@@ -108,6 +131,7 @@ class get_grade_data extends external_api {
             'gradingdefinition' => new external_value(PARAM_RAW, 'Grading definition (JSON)', VALUE_OPTIONAL),
             'timegraded' => new external_value(PARAM_INT, 'Time graded'),
             'grader' => new external_value(PARAM_INT, 'Grader user ID'),
+            'gradername' => new external_value(PARAM_TEXT, 'Name of the marker who last saved; empty when unknown'),
             'latepenaltypct' => new external_value(PARAM_INT, 'Quiz late penalty percentage from duedate plugin', VALUE_OPTIONAL),
             'grademethod' => new external_value(
                 PARAM_INT,

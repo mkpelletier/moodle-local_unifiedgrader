@@ -38,8 +38,12 @@ import {
     validateAnnotationJson,
 } from 'local_unifiedgrader/annotation/types';
 import Ajax from 'core/ajax';
+import {cursorFor} from 'local_unifiedgrader/lib/tool_cursors';
 import {get_strings as getStrings} from 'core/str';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
+import {
+    MIN_TYPEAHEAD, TYPEAHEAD_LIMIT, currentLine, renderHighlighted, replaceCurrentLine, searchComments, truncate,
+} from 'local_unifiedgrader/lib/library_search';
 
 /** Color palette for tag badges (matches comment_library_popout.js). */
 const TAG_COLORS = [
@@ -295,6 +299,7 @@ export default class AnnotationLayer {
             if (!allowSelect) {
                 this._canvas.discardActiveObject();
             }
+            this._applyCursor();
             this._canvas.requestRenderAll();
             this._notifyToolChange(tool);
         } catch (e) {
@@ -314,6 +319,35 @@ export default class AnnotationLayer {
         if (this._canvas && this._canvas.isDrawingMode && this._canvas.freeDrawingBrush) {
             this._canvas.freeDrawingBrush.color = color;
         }
+        this._applyCursor();
+    }
+
+    /**
+     * Show the tool in the mouse cursor over the page (#33): a pencil in the pen's
+     * colour, a highlighter, a speech bubble for a pin, or a crosshair with the
+     * stamp or shape about to be placed.
+     */
+    _applyCursor() {
+        const canvas = this._canvas;
+        if (this._readOnly || !canvas || !canvas.upperCanvasEl) {
+            return;
+        }
+        const tool = this._currentTool;
+        // Selecting: on a PDF the text-anchored tools leave this canvas in select mode
+        // under the text, so between words it shows their cursor, when one is set.
+        let cursor = 'var(--ug-tool-cursor, default)';
+        if (tool === TOOLS.PEN || tool === TOOLS.HIGHLIGHT || tool === TOOLS.COMMENT
+            || tool === TOOLS.STAMP || tool === TOOLS.SHAPE) {
+            cursor = cursorFor(tool, {
+                color: this._currentColor,
+                shape: this._currentShape,
+                stamp: this._currentStamp,
+            });
+        }
+        canvas.defaultCursor = cursor;
+        canvas.freeDrawingCursor = cursor;
+        // Fabric applies these on the next mouse move; show the change at once.
+        canvas.upperCanvasEl.style.cursor = cursor;
     }
 
     /**
@@ -335,6 +369,7 @@ export default class AnnotationLayer {
      */
     setStampType(stampType) {
         this._currentStamp = stampType;
+        this._applyCursor();
     }
 
     /**
@@ -344,6 +379,7 @@ export default class AnnotationLayer {
      */
     setShapeType(shapeType) {
         this._currentShape = shapeType;
+        this._applyCursor();
     }
 
     /**
@@ -1096,15 +1132,23 @@ export default class AnnotationLayer {
             acVisible = false;
         };
 
+        let acMatches = [];
+        // A choice fires 'input' itself; this stops that input reopening the list.
+        let acChoosing = false;
+        const chooseAutocomplete = (content) => {
+            acChoosing = true;
+            replaceCurrentLine(textarea, content);
+            acChoosing = false;
+            closeAutocomplete();
+        };
+
         const showAutocomplete = (query) => {
-            if (!query || query.length < 2 || !this._libraryLoaded) {
+            if (!query || query.trim().length < MIN_TYPEAHEAD || !this._libraryLoaded) {
                 closeAutocomplete();
                 return;
             }
-            const lower = query.toLowerCase();
-            const matches = this._libraryComments.filter(
-                (c) => c.content.toLowerCase().includes(lower)
-            ).slice(0, 6);
+            const matches = searchComments(this._libraryComments, query, TYPEAHEAD_LIMIT);
+            acMatches = matches;
 
             if (matches.length === 0) {
                 closeAutocomplete();
@@ -1121,30 +1165,11 @@ export default class AnnotationLayer {
                 item.className = 'picker-ac-item';
                 item.dataset.index = idx;
 
-                // Highlight the matched portion.
-                const contentLower = comment.content.toLowerCase();
-                const matchStart = contentLower.indexOf(lower);
-                const displayText = comment.content.length > 100
-                    ? comment.content.substring(0, 100) + '...' : comment.content;
-                if (matchStart >= 0 && matchStart < displayText.length) {
-                    const matchEnd = Math.min(matchStart + query.length, displayText.length);
-                    const before = displayText.substring(0, matchStart);
-                    const matched = displayText.substring(matchStart, matchEnd);
-                    const after = displayText.substring(matchEnd);
-                    item.innerHTML = '';
-                    item.appendChild(document.createTextNode(before));
-                    const strong = document.createElement('strong');
-                    strong.textContent = matched;
-                    item.appendChild(strong);
-                    item.appendChild(document.createTextNode(after));
-                } else {
-                    item.textContent = displayText;
-                }
+                renderHighlighted(item, truncate(comment.content, 100), query);
 
                 item.addEventListener('mousedown', (ev) => {
                     ev.preventDefault();
-                    textarea.value = comment.content;
-                    closeAutocomplete();
+                    chooseAutocomplete(comment.content);
                     textarea.focus();
                 });
                 item.addEventListener('mouseenter', () => {
@@ -1158,7 +1183,9 @@ export default class AnnotationLayer {
         };
 
         textarea.addEventListener('input', () => {
-            showAutocomplete(textarea.value.trim());
+            if (!acChoosing) {
+                showAutocomplete(currentLine(textarea).text);
+            }
         });
 
         textarea.addEventListener('blur', () => {
@@ -1187,14 +1214,11 @@ export default class AnnotationLayer {
                 }
                 if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey && acIndex >= 0) {
                     e.preventDefault();
-                    const lower = textarea.value.trim().toLowerCase();
-                    const matches = this._libraryComments.filter(
-                        (c) => c.content.toLowerCase().includes(lower)
-                    ).slice(0, 6);
-                    if (matches[acIndex]) {
-                        textarea.value = matches[acIndex].content;
+                    if (acMatches[acIndex]) {
+                        chooseAutocomplete(acMatches[acIndex].content);
+                    } else {
+                        closeAutocomplete();
                     }
-                    closeAutocomplete();
                     e.stopPropagation();
                     return;
                 }

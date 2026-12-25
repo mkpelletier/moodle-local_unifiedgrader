@@ -358,6 +358,24 @@ final class forum_adapter_test extends \advanced_testcase {
     }
 
     /**
+     * Test get_grade_data gives the marker, which forums keep only in the gradebook.
+     */
+    public function test_get_grade_data_records_the_marker(): void {
+        $this->resetAfterTest();
+
+        $s = $this->create_scenario();
+        $student = $s->scenario->students[0];
+
+        $this->assertSame(0, $s->adapter->get_grade_data($student->id)['grader']);
+
+        $s->adapter->save_grade($student->id, 80.0, '<p>Thoughtful posts.</p>');
+        $data = $s->adapter->get_grade_data($student->id);
+
+        $this->assertEquals($s->scenario->teacher->id, $data['grader']);
+        $this->assertGreaterThan(0, $data['timegraded']);
+    }
+
+    /**
      * Test get_grade_data rewrites @@PLUGINFILE@@ URLs for display.
      */
     public function test_get_grade_data_rewrites_pluginfile_urls(): void {

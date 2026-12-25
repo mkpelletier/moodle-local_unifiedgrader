@@ -601,6 +601,7 @@ class forum_adapter extends base_adapter {
         // Get feedback from the gradebook (forums have no feedback table).
         $feedbacktext = '';
         $feedbackformat = (int) FORMAT_HTML;
+        $gradegrade = null;
         $gradeitem = $this->fetch_grade_item();
         if ($gradeitem) {
             $gradegrade = \grade_grade::fetch([
@@ -657,8 +658,12 @@ class forum_adapter extends base_adapter {
             'feedbackformat' => $feedbackformat,
             'rubricdata' => $rubricdata ? json_encode($rubricdata) : '',
             'gradingdefinition' => $gradingdefinition ? json_encode($gradingdefinition) : '',
-            'timegraded' => $graderecord ? (int) ($graderecord->timemodified ?? 0) : 0,
-            'grader' => 0,
+            // A rating forum has no forum_grades row: the gradebook's time stands in.
+            'timegraded' => $graderecord
+                ? (int) ($graderecord->timemodified ?? 0)
+                : ($gradegrade ? (int) ($gradegrade->timemodified ?? 0) : 0),
+            // Forums record no marker of their own; the gradebook keeps who changed the grade last.
+            'grader' => $gradegrade ? (int) ($gradegrade->usermodified ?? 0) : 0,
         ];
     }
 

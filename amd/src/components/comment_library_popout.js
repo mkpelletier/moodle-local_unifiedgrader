@@ -30,6 +30,7 @@ import Notification from 'core/notification';
 import CommentLibraryModal from 'local_unifiedgrader/comment_library_modal';
 import {getInstanceForElementId} from 'editor_tiny/editor';
 import * as OfflineCache from 'local_unifiedgrader/offline_cache';
+import {searchComments, renderHighlighted, truncate} from 'local_unifiedgrader/lib/library_search';
 
 /**
  * Handle AJAX or other errors gracefully.
@@ -88,8 +89,15 @@ export default class CommentLibraryPopout {
         this._comments = [];
         this._tags = [];
         this._activeTagId = 0; // 0 = all
+        this._query = '';
+        /** @type {number} Index of the keyboard-highlighted result; -1 = none. */
+        this._activeIndex = -1;
+        /** @type {Array} The comments the list shows now, in order. */
+        this._shown = [];
         this._outsideClickHandler = null;
         this._offline = false;
+        /** @type {?Promise} The first load, shared by every caller; an empty library is not refetched. */
+        this._firstLoad = null;
     }
 
     /**
@@ -98,10 +106,10 @@ export default class CommentLibraryPopout {
      * @return {Promise<Array>} Array of comment objects with `content` and `tagids`.
      */
     async getComments() {
-        if (this._comments.length > 0) {
-            return this._comments;
+        if (!this._firstLoad) {
+            this._firstLoad = this._loadData();
         }
-        await this._loadData();
+        await this._firstLoad;
         return this._comments;
     }
 
@@ -162,6 +170,13 @@ export default class CommentLibraryPopout {
         this._el.classList.remove('d-none');
         this._visible = true;
 
+        // Each opening starts a new search, focused so the teacher can type at once.
+        this._query = '';
+        this._activeIndex = -1;
+        this._searchInput.value = '';
+        this._renderComments();
+        this._searchInput.focus();
+
         // Load data.
         await this._loadData();
 
@@ -220,6 +235,25 @@ export default class CommentLibraryPopout {
         header.appendChild(title);
         header.appendChild(closeBtn);
         root.appendChild(header);
+
+        // Search box: filters the list as the teacher types.
+        this._searchInput = document.createElement('input');
+        this._searchInput.type = 'search';
+        this._searchInput.className = 'form-control form-control-sm mt-2';
+        this._searchInput.dataset.input = 'clib-popout-search';
+        this._searchInput.setAttribute('autocomplete', 'off');
+        getString('clib_search_placeholder', 'local_unifiedgrader').then((s) => {
+            this._searchInput.placeholder = s;
+            this._searchInput.setAttribute('aria-label', s);
+            return s;
+        }).catch(() => {});
+        this._searchInput.addEventListener('input', () => {
+            this._query = this._searchInput.value;
+            this._activeIndex = this._query.trim() ? 0 : -1;
+            this._renderComments();
+        });
+        this._searchInput.addEventListener('keydown', (e) => this._handleSearchKey(e));
+        root.appendChild(this._searchInput);
 
         // Tag filter chips.
         this._tagContainer = document.createElement('div');
@@ -437,12 +471,19 @@ export default class CommentLibraryPopout {
                 (c) => c.tagids && c.tagids.includes(this._activeTagId),
             );
         }
+        const searching = this._query.trim() !== '';
+        filtered = searchComments(filtered, this._query);
+        this._shown = filtered;
+        if (this._activeIndex >= filtered.length) {
+            this._activeIndex = filtered.length - 1;
+        }
 
         if (filtered.length === 0) {
             const empty = document.createElement('div');
             empty.className = 'text-muted small text-center py-3';
-            empty.textContent = 'No comments yet';
-            getString('clib_no_comments', 'local_unifiedgrader').then((s) => {
+            const key = searching ? 'clib_no_matches' : 'clib_no_comments';
+            empty.textContent = searching ? 'No matching comments.' : 'No comments yet';
+            getString(key, 'local_unifiedgrader').then((s) => {
                 empty.textContent = s;
                 return s;
             }).catch(() => {});
@@ -450,15 +491,13 @@ export default class CommentLibraryPopout {
             return;
         }
 
-        filtered.forEach((comment) => {
+        filtered.forEach((comment, idx) => {
             const item = document.createElement('div');
-            item.className = 'clib-comment-item';
+            item.className = 'clib-comment-item' + (idx === this._activeIndex ? ' active' : '');
 
             const text = document.createElement('div');
             text.className = 'clib-comment-text small';
-            text.textContent = comment.content.length > 120
-                ? comment.content.substring(0, 120) + '...'
-                : comment.content;
+            renderHighlighted(text, truncate(comment.content, 120), this._query);
             item.appendChild(text);
 
             // Tag pills.
@@ -480,8 +519,64 @@ export default class CommentLibraryPopout {
             }
 
             item.addEventListener('click', () => this._insertComment(comment.content));
+            item.addEventListener('mouseenter', () => this._setActive(idx));
             this._listContainer.appendChild(item);
         });
+    }
+
+    /**
+     * Keyboard on the search box: arrows move through the results, Enter inserts
+     * the highlighted one, Escape clears the search, then closes the popout.
+     *
+     * @param {KeyboardEvent} e The key event.
+     */
+    _handleSearchKey(e) {
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            e.preventDefault();
+            if (!this._shown.length) {
+                return;
+            }
+            const step = e.key === 'ArrowDown' ? 1 : -1;
+            const next = Math.min(Math.max(this._activeIndex + step, 0), this._shown.length - 1);
+            this._setActive(next, true);
+        } else if (e.key === 'Enter') {
+            e.preventDefault();
+            const comment = this._shown[this._activeIndex];
+            if (comment) {
+                this._insertComment(comment.content);
+            }
+        } else if (e.key === 'Escape') {
+            e.preventDefault();
+            if (this._searchInput.value) {
+                this._searchInput.value = '';
+                this._query = '';
+                this._activeIndex = -1;
+                this._renderComments();
+            } else {
+                this.hide();
+                // Back to the field the teacher was writing in.
+                const field = this._getLastFocusedField();
+                const editor = field?.id ? getInstanceForElementId(field.id) : null;
+                (editor || field)?.focus();
+            }
+        }
+        // Keep the grader's own shortcuts out of the search box.
+        e.stopPropagation();
+    }
+
+    /**
+     * Highlight one result.
+     *
+     * @param {number} idx The result's index in the shown list.
+     * @param {boolean} [scroll] Scroll it into view (keyboard moves).
+     */
+    _setActive(idx, scroll = false) {
+        this._activeIndex = idx;
+        const items = this._listContainer.querySelectorAll('.clib-comment-item');
+        items.forEach((el, i) => el.classList.toggle('active', i === idx));
+        if (scroll && items[idx]) {
+            items[idx].scrollIntoView({block: 'nearest'});
+        }
     }
 
     /**
