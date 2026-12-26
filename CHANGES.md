@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.3.3 (2026122600)
 
 ### Changed: no dialogue on top of a dialogue
 
