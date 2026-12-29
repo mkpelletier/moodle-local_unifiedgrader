@@ -86,6 +86,8 @@ class provider implements
             'category' => 'privacy:metadata:penalty:category',
             'label' => 'privacy:metadata:penalty:label',
             'percentage' => 'privacy:metadata:penalty:percentage',
+            'insidegrade' => 'privacy:metadata:penalty:insidegrade',
+            'insidepercent' => 'privacy:metadata:penalty:insidegrade',
         ], 'privacy:metadata:penalty');
 
         $collection->add_database_table('local_unifiedgrader_fext', [
@@ -510,6 +512,8 @@ class provider implements
                         'category' => $penalty->category,
                         'label' => $penalty->label,
                         'percentage' => (int) $penalty->percentage,
+                        'insidegrade' => $penalty->insidegrade,
+                        'insidepercent' => $penalty->insidepercent,
                         'timecreated' => \core_privacy\local\request\transform::datetime($penalty->timecreated),
                     ];
                 }, $penalties);

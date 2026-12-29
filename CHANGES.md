@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.3.5 (2026122901)
+
+### Fixed: old assignment marks losing a marker's own penalty a second time
+
+- Before 2.8.1 an assignment mark was stored with the marker's own penalties already taken off. Saving such a paper again, or having its grade worked out afresh, took them off once more, and the student's feedback page and PDF showed a final grade that was too low. The upgrade now notes which penalties are already inside a mark. They are not taken off again for as long as the paper keeps that mark. No mark or gradebook grade is changed by the upgrade.
+- The marking panel says so beside the penalty ("7% already taken off this mark"). If the marker gives a different mark, the penalty comes off it as usual.
+- The student's penalty card starts from the mark before the penalty, so the sum adds up to the grade in the gradebook.
+
 ## v3.3.4 (2026122900)
 
 ### Added: a warning when late penalties are switched on twice

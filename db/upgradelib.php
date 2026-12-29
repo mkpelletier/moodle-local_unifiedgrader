@@ -172,3 +172,139 @@ function local_unifiedgrader_move_team_annotated_pdfs(int $contextid): void {
         $file->delete();
     }
 }
+
+/**
+ * Note the penalties that were taken off an assignment mark before it was stored.
+ *
+ * Before 2.8.1 the grader saved an assignment mark with the marker's own
+ * penalties already off. Later versions take them off on the way to the
+ * gradebook, so such a mark would lose them a second time. No mark is changed
+ * here: each penalty gets the mark it is inside, and penalty_manager leaves it
+ * out for as long as that is still the student's mark.
+ *
+ * A penalty counts as inside when the mark was last saved before 2.8.1 was
+ * installed, and the penalty was there by then. A mark equal to its marking guide
+ * or rubric total never had it taken off, so it is left out.
+ *
+ * Written against the tables, not the plugin's classes, so it keeps working
+ * whatever those become.
+ *
+ * @param int $oldversion The version being upgraded from.
+ * @return int Number of penalties noted.
+ */
+function local_unifiedgrader_note_penalties_inside_marks(int $oldversion): int {
+    global $DB;
+
+    // When 2.8.1 or later was installed here. A site that comes from an older
+    // version is only now getting it, so all its marks are of the old kind.
+    $rawmarks = 2026080600;
+    $cutoff = time() + 1;
+    if ($oldversion >= $rawmarks) {
+        $cutoff = null;
+        $log = $DB->get_records('upgrade_log', ['plugin' => 'local_unifiedgrader'], '', 'id, targetversion, timemodified');
+        foreach ($log as $entry) {
+            if ((int) $entry->targetversion >= $rawmarks) {
+                $cutoff = min($cutoff ?? PHP_INT_MAX, (int) $entry->timemodified);
+            }
+        }
+        if ($cutoff === null) {
+            return 0;
+        }
+    }
+
+    $penalties = $DB->get_records_sql(
+        "SELECT p.id, p.percentage, ag.id AS gradeid, ag.grade, a.grade AS maxgrade
+           FROM {local_unifiedgrader_penalty} p
+           JOIN {course_modules} cm ON cm.id = p.cmid
+           JOIN {modules} m ON m.id = cm.module AND m.name = 'assign'
+           JOIN {assign} a ON a.id = cm.instance
+           JOIN {assign_grades} ag ON ag.assignment = a.id AND ag.userid = p.userid
+          WHERE p.category <> 'late' AND p.insidegrade IS NULL
+                AND a.grade > 0 AND ag.grade >= 0
+                AND ag.timemodified < :cutoff AND p.timecreated <= ag.timemodified
+                AND ag.attemptnumber = (SELECT MAX(ag2.attemptnumber)
+                                          FROM {assign_grades} ag2
+                                         WHERE ag2.assignment = ag.assignment AND ag2.userid = ag.userid)",
+        ['cutoff' => $cutoff],
+    );
+
+    $count = 0;
+    foreach ($penalties as $penalty) {
+        $totals = local_unifiedgrader_advanced_grading_totals((int) $penalty->gradeid, (float) $penalty->maxgrade);
+        foreach ($totals as $total) {
+            // The larger of two zeros proves nothing: a penalty can take all of a mark.
+            if ($total > 0 && abs($total - (float) $penalty->grade) < 0.01) {
+                continue 2;
+            }
+        }
+        $DB->update_record('local_unifiedgrader_penalty', (object) [
+            'id' => $penalty->id,
+            'insidegrade' => $penalty->grade,
+            'insidepercent' => $penalty->percentage,
+        ]);
+        $count++;
+    }
+    return $count;
+}
+
+/**
+ * What the marking guide or rubric behind an assignment mark comes to.
+ *
+ * A rubric can be scaled from zero or from its lowest score, depending on its
+ * options, so both answers are given.
+ *
+ * @param int $gradeid The assign_grades ID.
+ * @param float $maxgrade The assignment's maximum grade.
+ * @return float[] Possible totals; empty when neither was used.
+ */
+function local_unifiedgrader_advanced_grading_totals(int $gradeid, float $maxgrade): array {
+    global $DB;
+
+    // Status 1 is the active instance (gradingform_instance::INSTANCE_STATUS_ACTIVE).
+    $instances = $DB->get_records_sql(
+        "SELECT gi.id, gi.definitionid, gd.method
+           FROM {grading_instances} gi
+           JOIN {grading_definitions} gd ON gd.id = gi.definitionid
+           JOIN {grading_areas} ga ON ga.id = gd.areaid
+          WHERE gi.itemid = :itemid AND gi.status = 1
+                AND ga.component = 'mod_assign' AND ga.areaname = 'submissions'",
+        ['itemid' => $gradeid],
+    );
+
+    $totals = [];
+    foreach ($instances as $instance) {
+        if ($instance->method === 'guide') {
+            $sum = (float) $DB->get_field('gradingform_guide_fillings', 'SUM(score)', ['instanceid' => $instance->id]);
+            $definition = ['definitionid' => $instance->definitionid];
+            $max = (float) $DB->get_field('gradingform_guide_criteria', 'SUM(maxscore)', $definition);
+            $min = 0.0;
+        } else if ($instance->method === 'rubric') {
+            $sum = (float) $DB->get_field_sql(
+                "SELECT SUM(l.score)
+                   FROM {gradingform_rubric_fillings} f
+                   JOIN {gradingform_rubric_levels} l ON l.id = f.levelid
+                  WHERE f.instanceid = :instanceid",
+                ['instanceid' => $instance->id],
+            );
+            $criteria = $DB->get_records_sql(
+                "SELECT c.id, MAX(l.score) AS maxscore, MIN(l.score) AS minscore
+                   FROM {gradingform_rubric_criteria} c
+                   JOIN {gradingform_rubric_levels} l ON l.criterionid = c.id
+                  WHERE c.definitionid = :definitionid
+               GROUP BY c.id",
+                ['definitionid' => $instance->definitionid],
+            );
+            $max = (float) array_sum(array_column($criteria, 'maxscore'));
+            $min = (float) array_sum(array_column($criteria, 'minscore'));
+        } else {
+            continue;
+        }
+        if ($max > 0) {
+            $totals[] = $sum / $max * $maxgrade;
+        }
+        if ($min != 0 && $max > $min) {
+            $totals[] = ($sum - $min) / ($max - $min) * $maxgrade;
+        }
+    }
+    return $totals;
+}

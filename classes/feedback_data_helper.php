@@ -288,7 +288,12 @@ class feedback_data_helper {
         }
 
         $awarded = (float) $gradeinfo['gradevalue'];
-        $final = round(max(0, $awarded - ($totalpercentage / 100) * $maxgrade), 2);
+        $inside = penalty_manager::inside_percentage($cmid, $userid, penalty_manager::get_penalties($cmid, $userid));
+        $final = round(max(0, $awarded - (($totalpercentage - $inside) / 100) * $maxgrade), 2);
+        if ($inside && $awarded > 0) {
+            // An old mark, stored with penalties already off: start from the mark before them, so the sum adds up.
+            $awarded = min($maxgrade, $awarded + ($inside / 100) * $maxgrade);
+        }
         $finalpercentage = (int) round(($final / $maxgrade) * 100);
 
         $breakdown['awarded'] = round($awarded, 2) . ' / ' . round($maxgrade, 2);

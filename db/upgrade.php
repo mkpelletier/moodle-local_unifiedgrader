@@ -581,5 +581,25 @@ function xmldb_local_unifiedgrader_upgrade($oldversion) {
         upgrade_plugin_savepoint(true, 2026122502, 'local', 'unifiedgrader');
     }
 
+    if ($oldversion < 2026122901) {
+        // Before 2.8.1 an assignment mark was stored with the marker's own
+        // penalties already taken off. Note which penalties are inside which
+        // mark, so that they are not taken off again.
+        $table = new xmldb_table('local_unifiedgrader_penalty');
+        $field = new xmldb_field('insidegrade', XMLDB_TYPE_NUMBER, '10, 5', null, null, null, null, 'percentage');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+        $field = new xmldb_field('insidepercent', XMLDB_TYPE_INTEGER, '10', null, null, null, null, 'insidegrade');
+        if (!$dbman->field_exists($table, $field)) {
+            $dbman->add_field($table, $field);
+        }
+
+        require_once(__DIR__ . '/upgradelib.php');
+        local_unifiedgrader_note_penalties_inside_marks((int) $oldversion);
+
+        upgrade_plugin_savepoint(true, 2026122901, 'local', 'unifiedgrader');
+    }
+
     return true;
 }

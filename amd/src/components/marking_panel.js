@@ -1785,6 +1785,7 @@ export default class extends BaseComponent {
             return;
         }
 
+        this._updateInsideNotes();
         const penalties = this._getPenaltiesArray();
         const gradeInput = this.getElement(this.selectors.GRADE_INPUT);
         let rawGrade = gradeInput ? parseFloat(gradeInput.value) : NaN;
@@ -1863,9 +1864,51 @@ export default class extends BaseComponent {
         const maxgrade = parseFloat(state.ui?.maxgrade || state.activity?.maxgrade) || 100;
         let totalPct = 0;
         penalties.forEach((p) => {
-            totalPct += parseInt(p.percentage, 10) || 0;
+            totalPct += (parseInt(p.percentage, 10) || 0) - this._getInsidePct(p);
         });
         return (totalPct / 100) * maxgrade;
+    }
+
+    /**
+     * How much of a penalty is already off the mark in the grade field.
+     *
+     * Marks saved before 2.8.1 were stored with the marker's own penalties taken
+     * off. That holds only while the field still has that mark: once it changes,
+     * the penalty comes off as usual. The server does the same sum in
+     * penalty_manager::inside_percentage().
+     *
+     * @param {object} p A penalty.
+     * @return {number} Percentage of the maximum grade.
+     */
+    _getInsidePct(p) {
+        if (p.insidegrade === null || p.insidegrade === undefined) {
+            return 0;
+        }
+        const mark = parseFloat(this.getElement(this.selectors.GRADE_INPUT)?.value);
+        return Math.abs(mark - parseFloat(p.insidegrade)) < 0.005 ? (parseInt(p.insidepercent, 10) || 0) : 0;
+    }
+
+    /**
+     * Say on a penalty's badge when it is already off the mark in the grade field.
+     */
+    _updateInsideNotes() {
+        const badgesEl = this.getElement(this.selectors.PENALTY_BADGES);
+        this._getPenaltiesArray().forEach((p) => {
+            const note = badgesEl?.querySelector(`[data-penaltynote="${p.id}"]`);
+            if (!note) {
+                return;
+            }
+            const inside = this._getInsidePct(p);
+            note.classList.toggle('d-none', !inside);
+            if (inside) {
+                getString('penalty_inside_mark', 'local_unifiedgrader', inside).then((s) => {
+                    note.textContent = s;
+                    return s;
+                }).catch(() => {
+                    note.classList.add('d-none');
+                });
+            }
+        });
     }
 
     /**
@@ -1918,6 +1961,12 @@ export default class extends BaseComponent {
                 }
             }
             badgesEl.appendChild(badge);
+            if (p.insidegrade !== null && p.insidegrade !== undefined) {
+                const note = document.createElement('span');
+                note.className = 'small text-muted d-none';
+                note.dataset.penaltynote = p.id;
+                badgesEl.appendChild(note);
+            }
         });
 
         // Re-append the late penalty badge from external modules (e.g. quizaccess_duedate)

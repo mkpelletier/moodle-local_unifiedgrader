@@ -59,6 +59,8 @@ class penalty_manager {
                 'category' => $rec->category,
                 'label' => $rec->label,
                 'percentage' => (int) $rec->percentage,
+                'insidegrade' => $rec->insidegrade === null ? null : (float) $rec->insidegrade,
+                'insidepercent' => (int) $rec->insidepercent,
                 'timecreated' => (int) $rec->timecreated,
                 'timemodified' => (int) $rec->timemodified,
             ];
@@ -164,22 +166,65 @@ class penalty_manager {
     /**
      * Calculate the total marks to deduct based on penalties.
      *
+     * Leaves out what is already off the student's mark (see inside_percentage()).
+     *
      * @param int $cmid Course module ID.
      * @param int $userid Student user ID.
      * @param float $maxgrade The maximum grade for the activity.
      * @return float Total marks to deduct.
      */
     public static function get_total_deduction(int $cmid, int $userid, float $maxgrade): float {
+        $penalties = self::get_penalties($cmid, $userid);
+        $sum = array_sum(array_column($penalties, 'percentage')) - self::inside_percentage($cmid, $userid, $penalties);
+
+        return ($sum / 100.0) * $maxgrade;
+    }
+
+    /**
+     * How much of a student's penalties is already off their assignment mark.
+     *
+     * Before 2.8.1 an assignment mark was stored with the marker's own penalties
+     * taken off. The upgrade noted which penalties are inside which mark
+     * (insidegrade). That holds only while it is still the student's mark: once
+     * the marker gives another one, it is a mark as given, and every penalty
+     * comes off it as usual.
+     *
+     * @param int $cmid Course module ID.
+     * @param int $userid Student user ID.
+     * @param array $penalties The student's penalties, from get_penalties().
+     * @return int Percentage of the maximum grade.
+     */
+    public static function inside_percentage(int $cmid, int $userid, array $penalties): int {
         global $DB;
 
-        $sum = $DB->get_field_sql(
-            "SELECT COALESCE(SUM(percentage), 0)
-               FROM {" . self::TABLE . "}
-              WHERE cmid = :cmid AND userid = :userid",
-            ['cmid' => $cmid, 'userid' => $userid],
-        );
+        $inside = array_filter($penalties, fn($penalty) => $penalty['insidegrade'] !== null);
+        if (!$inside) {
+            return 0;
+        }
 
-        return ((float) $sum / 100.0) * $maxgrade;
+        // Only assignments have such penalties. The latest attempt's mark is the one in the gradebook.
+        $marks = $DB->get_records_sql(
+            "SELECT ag.id, ag.grade
+               FROM {course_modules} cm
+               JOIN {assign_grades} ag ON ag.assignment = cm.instance AND ag.userid = :userid
+              WHERE cm.id = :cmid
+           ORDER BY ag.attemptnumber DESC",
+            ['userid' => $userid, 'cmid' => $cmid],
+            0,
+            1,
+        );
+        $mark = reset($marks);
+        if (!$mark || $mark->grade === null) {
+            return 0;
+        }
+
+        $percentage = 0;
+        foreach ($inside as $penalty) {
+            if (abs($penalty['insidegrade'] - (float) $mark->grade) < 0.005) {
+                $percentage += $penalty['insidepercent'];
+            }
+        }
+        return $percentage;
     }
 
     /**

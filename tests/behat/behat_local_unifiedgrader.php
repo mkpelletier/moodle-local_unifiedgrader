@@ -914,6 +914,38 @@ class behat_local_unifiedgrader extends behat_base {
     }
 
     /**
+     * Give a student an assignment mark stored as before 2.8.1, with a word count penalty already off it.
+     *
+     * Example:
+     *   And "student1" has an old mark of "75" for "Essay" with "5" percent off
+     *
+     * @Given /^"(?P<username>[^"]*)" has an old mark of "(?P<mark>[^"]*)" for "(?P<name>[^"]*)" with "(?P<pct>\d+)" percent off$/
+     * @param string $username
+     * @param string $mark
+     * @param string $name
+     * @param string $pct
+     */
+    public function has_an_old_mark(string $username, string $mark, string $name, string $pct): void {
+        global $CFG, $DB;
+        require_once($CFG->dirroot . '/mod/assign/lib.php');
+
+        $userid = (int) $DB->get_field('user', 'id', ['username' => $username], MUST_EXIST);
+        $assign = $DB->get_record('assign', ['name' => $name], '*', MUST_EXIST);
+        $cm = get_coursemodule_from_instance('assign', $assign->id, $assign->course, false, MUST_EXIST);
+        $DB->insert_record('assign_grades', (object) [
+            'assignment' => $assign->id, 'userid' => $userid, 'grader' => 2, 'grade' => (float) $mark,
+            'attemptnumber' => 0, 'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        $DB->insert_record('local_unifiedgrader_penalty', (object) [
+            'cmid' => $cm->id, 'userid' => $userid, 'authorid' => 2, 'category' => 'wordcount', 'label' => '',
+            'percentage' => (int) $pct, 'insidegrade' => (float) $mark, 'insidepercent' => (int) $pct,
+            'timecreated' => time(), 'timemodified' => time(),
+        ]);
+        $assign->cmidnumber = $cm->idnumber;
+        assign_update_grades($assign, $userid);
+    }
+
+    /**
      * Switch on "Apply late penalties" for an activity, as its settings form would.
      *
      * Example:

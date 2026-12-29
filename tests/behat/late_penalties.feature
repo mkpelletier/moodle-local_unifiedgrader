@@ -133,3 +133,32 @@ Feature: Unified Grader applies late penalties on Moodle 5.3
     And I visit "/local/unifiedgrader/settings_index.php"
     Then I should see "Unified Grader"
     And I should not see "Moodle's own grade penalties are still switched on for assignments"
+
+  @javascript
+  Scenario: A penalty that is already off an old mark is not taken off again
+    Given the following "activity" exists:
+      | activity                            | assign |
+      | name                                | Essay  |
+      | course                              | TC101  |
+      | idnumber                            | a1     |
+      | assignsubmission_onlinetext_enabled | 1      |
+      | assignfeedback_comments_enabled     | 1      |
+    And the following "mod_assign > submissions" exist:
+      | assign | user     | onlinetext |
+      | a1     | student1 | My essay   |
+    And "student1" has an old mark of "75" for "Essay" with "5" percent off
+    When I log in as "teacher1"
+    And I am on the Unified Grader for activity "Essay"
+    And the marking panel has loaded
+    Then I should see "5% already taken off this mark" in the "[data-region=penalty-badges]" "css_element"
+    And I should see "75" in the "[data-region=final-grade-value]" "css_element"
+    And I save in the Unified Grader
+    And I should see "75" in the "[data-region=final-grade-value]" "css_element"
+    # Another mark is a mark as given: the penalty comes off it.
+    When I enter "80" as the overall grade
+    Then I should not see "already taken off" in the "[data-region=penalty-badges]" "css_element"
+    And I enter "60" as the overall grade
+    And I should see "55" in the "[data-region=final-grade-value]" "css_element"
+    And I save in the Unified Grader
+    When I am on the "Test Course" "grades > Grader report > View" page
+    Then "55.00" "text" should exist in the "Stu Dent" "table_row"

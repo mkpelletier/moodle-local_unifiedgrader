@@ -157,6 +157,8 @@
         <FIELD NAME="category" TYPE="char" LENGTH="20" NOTNULL="true" SEQUENCE="false" COMMENT="wordcount or other"/>
         <FIELD NAME="label" TYPE="char" LENGTH="15" NOTNULL="true" SEQUENCE="false" COMMENT="Custom label for other penalties"/>
         <FIELD NAME="percentage" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false" COMMENT="Penalty as integer percent of max grade"/>
+        <FIELD NAME="insidegrade" TYPE="number" LENGTH="10" NOTNULL="false" SEQUENCE="false" DECIMALS="5" COMMENT="The stored assignment mark this penalty was taken off before it was saved (before 2.8.1). Null for any other penalty."/>
+        <FIELD NAME="insidepercent" TYPE="int" LENGTH="10" NOTNULL="false" SEQUENCE="false" COMMENT="How much of the penalty, in percent of max grade, is already off insidegrade"/>
         <FIELD NAME="timecreated" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
         <FIELD NAME="timemodified" TYPE="int" LENGTH="10" NOTNULL="true" SEQUENCE="false"/>
       </FIELDS>
