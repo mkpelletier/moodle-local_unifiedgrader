@@ -2279,7 +2279,8 @@ export default class extends BaseComponent {
         // From Moodle 5.3 the late penalty is one of the plugin's own penalty
         // rows, already listed and counted with the others. Reading an external
         // figure too (or old "Late penalty of N% applied" feedback text) would
-        // count it twice.
+        // count it twice. Not set for an assignment Moodle itself still penalises:
+        // there is no row then, and Moodle's figure is the one to show.
         if (state.activity?.latepenaltyisrow) {
             return 0;
         }

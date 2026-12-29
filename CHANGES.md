@@ -1,5 +1,23 @@
 # Changelog
 
+## v3.3.4 (2026122900)
+
+### Added: a warning when late penalties are switched on twice
+
+- After an upgrade to Moodle 5.3, Moodle's own late penalties for assignments stay on beside Unified Grader's. The two are not meant to be used together. While both are on, Unified Grader's settings index and Moodle's system status report say so and link to the setting to change, and site administrators get one message. Before, only the Grading settings page mentioned it.
+
+### Fixed: late penalties on assignments missing from the grader on Moodle 5.3
+
+- Where Moodle's own grade penalty is switched on for assignments (Site administration > Grades > Grade penalties > Manage supported activities), the grader shows the late penalty and the reduced final grade again. Moodle was still taking the penalty off in the gradebook, but from Moodle 5.3 the grader ignored it, so late work looked unpenalised.
+- "Dates & extensions" gives the late penalty for such an assignment. It said "No late penalty applies to this activity".
+- The marking panel shows the late penalty of such an assignment before it is marked, so it agrees with "Dates & extensions".
+- With a marker's own penalty as well, the late percentage shown is the one Moodle took off, not a point or so more.
+- "Dates & extensions" gives the lateness as the marking panel does ("6 days 23 hours"). It rounded up to whole days.
+
+### Fixed: a marker's own penalty taken off twice
+
+- Opening an already marked assignment no longer changes its gradebook grade when the penalties were already taken off the raw grade, as Moodle 5.0 stored them, and as Moodle 5.3 does while its own penalty is on for assignments. The grade is worked out afresh when it is saved.
+
 ## v3.3.3 (2026122600)
 
 ### Changed: no dialogue on top of a dialogue

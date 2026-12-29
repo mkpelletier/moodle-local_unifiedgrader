@@ -223,6 +223,8 @@ final class student_dates_test extends \advanced_testcase {
         $preview = (new student_dates((int) $average->cm->id, $userid))->preview('');
         $this->assertSame('warning', $preview['tone']);
         $this->assertStringContainsString('10%', $preview['title']);
+        // In the words of the late label in the marking panel.
+        $this->assertStringContainsString(get_string('late_days', 'local_unifiedgrader', 2), $preview['body']);
         $this->assertStringNotContainsString(get_string('dates_forum_rated_nopenalty', 'local_unifiedgrader'), $preview['body']);
 
         $maximum = $gen->create_grading_scenario('forum', [

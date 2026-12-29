@@ -337,3 +337,12 @@ function local_unifiedgrader_pluginfile(
     send_stored_file($file, 0, 0, $forcedownload, $options);
     return true;
 }
+
+/**
+ * Checks for the system status report.
+ *
+ * @return \core\check\check[]
+ */
+function local_unifiedgrader_status_checks(): array {
+    return [new \local_unifiedgrader\check\latepenalties()];
+}

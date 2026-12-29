@@ -709,10 +709,21 @@ class assign_adapter extends base_adapter {
             if ($stilllate) {
                 $maxgrade = (float) $instance->grade;
                 if ($maxgrade > 0) {
-                    $deductedmark = $grade->grade * $grade->penalty / 100;
+                    // Core took its percentage of the mark this plugin pushed, with
+                    // the marker's own penalties already off (sync_gradebook_penalty()).
+                    $pushed = max(0, (float) $grade->grade - \local_unifiedgrader\penalty_manager::get_total_deduction(
+                        (int) $this->cm->id,
+                        $userid,
+                        $maxgrade,
+                    ));
+                    $deductedmark = $pushed * $grade->penalty / 100;
                     $latepenaltypct = (int) round($deductedmark / $maxgrade * 100);
                 }
             }
+        } else if (compat::unified() && $corepenalty && (!$grade || $grade->grade === null || $grade->grade < 0)) {
+            // Core works its penalty out only once there is a mark. Until then
+            // show the one it will take, as "Dates & extensions" does.
+            $latepenaltypct = $this->predict_late_penalty($userid)['percentage'] ?? null;
         }
 
         return [
@@ -1864,6 +1875,19 @@ class assign_adapter extends base_adapter {
     }
 
     /**
+     * Whether the late penalty is one of this plugin's penalty rows.
+     *
+     * Not while core still penalises this assignment: there is no row then, and
+     * the grader shows core's own figure (latepenaltypct in get_grade_data()).
+     *
+     * @return bool
+     */
+    #[\Override]
+    public function late_penalty_is_row(): bool {
+        return parent::late_penalty_is_row() && !$this->core_penalty_active();
+    }
+
+    /**
      * Write the student's total penalty deduction to the gradebook (Moodle 5.3+).
      *
      * Skipped while core still penalises this assignment: core writes its late
@@ -1873,14 +1897,37 @@ class assign_adapter extends base_adapter {
      * current grade from the gradebook, which carries this deduction and its
      * penalty icon; core resets that field itself whenever a grade is pushed.
      *
+     * Skipped too while the gradebook's raw grade is not the mark as given. Before
+     * Moodle 5.3, and while core penalises the assignment, the marker's own
+     * penalties are taken off before the mark is pushed, so deducting them here
+     * would take them off twice. sync_gradebook_penalty() pushes the mark as given
+     * first, so saving the grade moves such a cell over; only viewing it does not.
+     *
      * @param int $userid The student user ID.
      * @return string A gradebook_writer result constant.
      */
     public function apply_gradebook_deduction(int $userid): string {
-        if ($this->core_penalty_active()) {
+        if ($this->core_penalty_active() || $this->gradebook_holds_reduced_mark($userid)) {
             return gradebook_writer::SKIPPED;
         }
         return parent::apply_gradebook_deduction($userid);
+    }
+
+    /**
+     * Whether the gradebook's raw grade differs from the mark the marker gave.
+     *
+     * @param int $userid The student user ID.
+     * @return bool False when either of them is missing.
+     */
+    private function gradebook_holds_reduced_mark(int $userid): bool {
+        $mark = $this->assign->get_user_grade($userid, false);
+        if (!$mark || $mark->grade === null || (float) $mark->grade < 0) {
+            return false;
+        }
+        $gradeitem = $this->fetch_grade_item();
+        $cell = $gradeitem ? \grade_grade::fetch(['itemid' => $gradeitem->id, 'userid' => $userid]) : false;
+        return $cell && $cell->rawgrade !== null
+            && grade_floats_different((float) $cell->rawgrade, (float) $mark->grade);
     }
 
     /**
@@ -1909,7 +1956,37 @@ class assign_adapter extends base_adapter {
         if (!compat::unified() || !activity_settings::is_enabled($this->cm) || $this->core_penalty_active()) {
             return null;
         }
+        return $this->late_penalty_from_rules($userid, $duedate);
+    }
 
+    /**
+     * The late penalty a student gets under a due date, from this plugin or from core.
+     *
+     * Core takes it from the same rules, but only while its due date rule is
+     * enabled under Site administration > Grades > Grade penalties.
+     *
+     * @param int $userid The student user ID.
+     * @param int|null $duedate A due date to test instead of the student's effective one.
+     * @return array|null ['percentage' => int, 'dayslate' => int], or null.
+     */
+    #[\Override]
+    public function predict_late_penalty(int $userid, ?int $duedate = null): ?array {
+        if (compat::unified() && $this->core_penalty_active()) {
+            return \core\plugininfo\gradepenalty::is_plugin_enabled('duedate')
+                ? $this->late_penalty_from_rules($userid, $duedate)
+                : null;
+        }
+        return $this->calculate_late_penalty($userid, $duedate);
+    }
+
+    /**
+     * Look a student's lateness up in the due date penalty rules.
+     *
+     * @param int $userid The student user ID.
+     * @param int|null $duedate A due date to test instead of the student's effective one.
+     * @return array|null ['percentage' => int, 'dayslate' => int], or null.
+     */
+    private function late_penalty_from_rules(int $userid, ?int $duedate): ?array {
         $instance = $this->assign->get_instance();
         if ((float) $instance->grade <= 0) {
             return null;

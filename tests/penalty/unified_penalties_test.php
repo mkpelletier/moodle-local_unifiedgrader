@@ -371,6 +371,111 @@ final class unified_penalties_test extends \advanced_testcase {
         $this->assertNull(adapter_factory::create((int) $s->cm->id)->calculate_late_penalty($userid));
     }
 
+    /**
+     * A late penalty that core applies is taken off once, and the grader is told to show it.
+     */
+    public function test_assign_penalty_from_core_reaches_the_grader(): void {
+        set_config('gradepenalty_enabledmodules', 'assign');
+        set_config('gradepenalty_enabled_plugins', 'duedate', 'core_grades');
+        $s = $this->assign_scenario();
+        $userid = (int) $s->students[0]->id;
+        $this->setAdminUser();
+        // Before marking, the grader shows what core will take off.
+        $adapter = adapter_factory::create((int) $s->cm->id);
+        $this->assertSame(20, $adapter->get_grade_data($userid)['latepenaltypct']);
+        external\save_grade::execute((int) $s->cm->id, $userid, 80.0);
+
+        $this->assertEqualsWithDelta(60, $this->final_grade($s, $userid), 0.01);
+        $adapter = adapter_factory::create((int) $s->cm->id);
+        $this->assertSame(20, $adapter->get_grade_data($userid)['latepenaltypct']);
+        $this->assertNull($this->late_pct($s, $userid));
+        // There is no penalty row, so the grader must not wait for one.
+        $this->assertFalse($adapter->late_penalty_is_row());
+        // The "Dates & extensions" dialogue says what the lateness costs, not that nothing applies.
+        $this->assertSame(20, $adapter->predict_late_penalty($userid)['percentage']);
+        $preview = (new dates\student_dates((int) $s->cm->id, $userid))->preview('');
+        $this->assertStringContainsString('20%', $preview['title'] . $preview['body']);
+        set_config('gradepenalty_enabled_plugins', '', 'core_grades');
+        $this->assertNull($adapter->predict_late_penalty($userid));
+
+        set_config('gradepenalty_enabled_plugins', 'duedate', 'core_grades');
+
+        // A penalty larger than the mark, and a marker's own beside it, leave the figure as it is.
+        external\save_grade::execute((int) $s->cm->id, $userid, 14.75);
+        $this->assertEqualsWithDelta(0, $this->final_grade($s, $userid), 0.01);
+        $this->assertSame(20, adapter_factory::create((int) $s->cm->id)->get_grade_data($userid)['latepenaltypct']);
+        penalty_manager::save_penalty((int) $s->cm->id, $userid, 2, 'other', 'Test', 5);
+        external\save_grade::execute((int) $s->cm->id, $userid, 80.0);
+        $this->assertEqualsWithDelta(55, $this->final_grade($s, $userid), 0.01);
+        $this->assertSame(20, adapter_factory::create((int) $s->cm->id)->get_grade_data($userid)['latepenaltypct']);
+
+        // With core's switched off, the penalty is a row.
+        set_config('gradepenalty_enabledmodules', '');
+        $this->assertTrue(adapter_factory::create((int) $s->cm->id)->late_penalty_is_row());
+    }
+
+    /**
+     * Opening a paper whose penalties are already off the raw grade leaves its grade alone.
+     *
+     * Moodle 5.0 stored grades like this, and so does 5.3 while core penalises
+     * assignments. Saving the grade moves the cell over to the new way.
+     *
+     * @dataProvider reduced_raw_grade_provider
+     * @param float $raw The raw grade in the gradebook.
+     * @param float $deducted The deduction beside it.
+     * @param float $final The final grade in the gradebook.
+     * @param bool $frozen Whether Moodle froze the course's gradebook on upgrade.
+     */
+    public function test_assign_reduced_raw_grade_is_not_reduced_again(
+        float $raw,
+        float $deducted,
+        float $final,
+        bool $frozen,
+    ): void {
+        global $DB;
+        $s = $this->assign_scenario();
+        $userid = (int) $s->students[0]->id;
+        $cmid = (int) $s->cm->id;
+        $this->setAdminUser();
+        penalty_manager::save_penalty($cmid, $userid, 2, 'other', 'Test', 5);
+        external\save_grade::execute($cmid, $userid, 80.0);
+        $this->assertEqualsWithDelta(55, $this->final_grade($s, $userid), 0.01);
+
+        $itemid = $DB->get_field('grade_items', 'id', ['itemmodule' => 'assign', 'iteminstance' => $s->activity->id]);
+        $cell = $DB->get_record('grade_grades', ['itemid' => $itemid, 'userid' => $userid], '*', MUST_EXIST);
+        $cell->rawgrade = $raw;
+        $cell->deductedmark = $deducted;
+        $cell->finalgrade = $final;
+        $DB->update_record('grade_grades', $cell);
+        if ($frozen) {
+            set_config(
+                'gradebook_calculations_freeze_' . $s->course->id,
+                \core_grades\penalty_manager::PENALTY_CALCULATION_FREEZE_VERSION,
+            );
+        }
+
+        external\get_penalties::execute($cmid, $userid);
+        $this->assertEqualsWithDelta($final, $this->final_grade($s, $userid), 0.01);
+
+        external\save_grade::execute($cmid, $userid, 80.0);
+        $this->assertEqualsWithDelta(55, $this->final_grade($s, $userid), 0.01);
+    }
+
+    /**
+     * Cells with the penalties taken off before the mark was pushed: 80, 5% own and 20% late.
+     *
+     * @return array
+     */
+    public static function reduced_raw_grade_provider(): array {
+        return [
+            'marked on 5.3 while core penalised' => [75, 20, 55, false],
+            'marked on 5.0, own penalty only' => [75, 0, 75, false],
+            'marked on 5.0, both off the raw grade' => [55, 20, 55, false],
+            'marked on 5.0, both, course frozen' => [55, 20, 55, true],
+            'marked on 5.0, own only, course frozen' => [75, 0, 75, true],
+        ];
+    }
+
     // Forums.
 
     /**

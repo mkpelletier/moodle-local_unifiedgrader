@@ -73,7 +73,8 @@ class compat {
      *
      * Tells the grader to show the late penalty from the penalty list, not from
      * an external source (core's assign_grades.penalty, or the quizaccess_duedate
-     * figure and its gradebook feedback text).
+     * figure and its gradebook feedback text). Ask the adapter's own
+     * late_penalty_is_row(): an assignment core still penalises is an exception.
      *
      * @param string $modname Module name.
      * @return bool

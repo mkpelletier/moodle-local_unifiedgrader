@@ -55,5 +55,12 @@ foreach ($pages as $section => [$key, $icon]) {
 
 echo $OUTPUT->header();
 echo $OUTPUT->heading(get_string('pluginname', 'local_unifiedgrader'));
+if (\local_unifiedgrader\penalty\core_conflict::exists()) {
+    echo $OUTPUT->notification(
+        \local_unifiedgrader\penalty\core_conflict::explanation(),
+        \core\output\notification::NOTIFY_WARNING,
+        false,
+    );
+}
 echo $OUTPUT->render_from_template('local_unifiedgrader/settings_index', ['tiles' => $tiles]);
 echo $OUTPUT->footer();

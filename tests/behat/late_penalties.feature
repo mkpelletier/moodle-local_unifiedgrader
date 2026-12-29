@@ -92,3 +92,44 @@ Feature: Unified Grader applies late penalties on Moodle 5.3
     When I log in as "teacher1"
     And I am on the "Test Course" "grades > Grader report > View" page
     Then "100.00" "text" should exist in the "Stu Dent" "table_row"
+
+  @javascript
+  Scenario Outline: A late assignment shows its penalty in the grader, whoever applies it
+    Given the following config values are set as admin:
+      | gradepenalty_enabledmodules  | <modules> |             |
+      | gradepenalty_enabled_plugins | duedate   | core_grades |
+    And the following "activities" exist:
+      | activity | name    | course | idnumber | duedate     | gradepenalty | assignsubmission_onlinetext_enabled | submissiondrafts |
+      | assign   | Essay 1 | TC101  | a1       | ##-2 days## | 1            | 1                                   | 0                |
+    And the following "mod_assign > submissions" exist:
+      | assign | user     | onlinetext    |
+      | a1     | student1 | My late essay |
+    When I log in as "teacher1"
+    And I am on the Unified Grader for activity "Essay 1"
+    And the marking panel has loaded
+    # Already before marking.
+    Then I should see "-10%" in the "[data-region=penalty-badges]" "css_element"
+    When I enter "80" as the overall grade
+    And I save in the Unified Grader
+    Then I should see "-10%" in the "[data-region=penalty-badges]" "css_element"
+    When I am on the "Test Course" "grades > Grader report > View" page
+    Then "70.00" "text" should exist in the "Stu Dent" "table_row"
+
+    Examples:
+      | modules |
+      | assign  |
+      |         |
+
+  Scenario: The administrator is told when Moodle also penalises assignments
+    Given the following config values are set as admin:
+      | gradepenalty_enabledmodules | assign |
+    And I log in as "admin"
+    When I visit "/local/unifiedgrader/settings_index.php"
+    Then I should see "Moodle's own grade penalties are still switched on for assignments"
+    And I follow "Grade penalties: Manage supported activities"
+    And I should see "Enabled activities"
+    When the following config values are set as admin:
+      | gradepenalty_enabledmodules | |
+    And I visit "/local/unifiedgrader/settings_index.php"
+    Then I should see "Unified Grader"
+    And I should not see "Moodle's own grade penalties are still switched on for assignments"

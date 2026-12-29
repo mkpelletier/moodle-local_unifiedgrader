@@ -26,14 +26,18 @@ namespace local_unifiedgrader\task;
 
 use local_unifiedgrader\penalty\activity_settings;
 use local_unifiedgrader\penalty\compat;
+use local_unifiedgrader\penalty\core_conflict;
 
 /**
  * Saves the late penalty switch the quizaccess_duedate rule held for each quiz.
  *
  * A scheduled task rather than an upgrade step, because the move depends on
  * the Moodle version, and this plugin's upgrade does not run again when Moodle
- * itself is upgraded to 5.3. It does nothing before 5.3, and nothing after it
- * has run once. cli/migrate_penalties.php runs it on demand.
+ * itself is upgraded to 5.3. It does nothing before 5.3, and moves the switches
+ * only once. cli/migrate_penalties.php runs it on demand.
+ *
+ * It also tells the administrators, once, if Moodle's own late penalties are
+ * still on for assignments (see core_conflict).
  *
  * Run it before uninstalling quizaccess_duedate: until then the setting is read
  * straight from the rule's table, afterwards only saved values remain.
@@ -59,7 +63,15 @@ class migrate_penalties extends \core\task\scheduled_task {
      * Run the task.
      */
     public function execute(): void {
-        if (!compat::unified() || get_config('local_unifiedgrader', self::DONE_FLAG)) {
+        if (!compat::unified()) {
+            return;
+        }
+
+        // Moodle's own assignment penalties stay on through an upgrade; the
+        // administrators have to choose between them and Unified Grader's.
+        core_conflict::tell_admins();
+
+        if (get_config('local_unifiedgrader', self::DONE_FLAG)) {
             return;
         }
 

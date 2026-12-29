@@ -179,15 +179,12 @@ if ($hassiteconfig) {
         // Core still penalising assignments means two systems deduct for the
         // same thing. Unified Grader stands back for those assignments, but the
         // administrator should switch core's off.
-        if (\core_grades\penalty_manager::is_penalty_enabled_for_module('assign')) {
+        if (\local_unifiedgrader\penalty\core_conflict::exists()) {
             $grading->add(new admin_setting_heading(
                 'local_unifiedgrader/coreassignpenalty',
                 '',
                 html_writer::div(
-                    get_string('setting_core_assign_penalty_warning', 'local_unifiedgrader', (new moodle_url(
-                        '/admin/settings.php',
-                        ['section' => 'supportedplugins'],
-                    ))->out(false)),
+                    \local_unifiedgrader\penalty\core_conflict::explanation(),
                     'alert alert-warning',
                 ),
             ));

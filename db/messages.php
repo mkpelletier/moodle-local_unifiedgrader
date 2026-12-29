@@ -25,6 +25,14 @@
 defined('MOODLE_INTERNAL') || die();
 
 $messageproviders = [
+    // Site administrators: late penalties are on in both Moodle and this plugin.
+    'penaltyconflict' => [
+        'capability' => 'moodle/site:config',
+        'defaults' => [
+            'popup' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,
+            'email' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,
+        ],
+    ],
     'submission_comment' => [
         'defaults' => [
             'popup' => MESSAGE_PERMITTED + MESSAGE_DEFAULT_ENABLED,

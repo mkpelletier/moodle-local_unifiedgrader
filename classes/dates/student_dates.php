@@ -358,10 +358,10 @@ class student_dates {
         }
 
         // Whether this plugin knows the penalty: always for forums, and for
-        // every type once it owns late penalties (Moodle 5.3).
+        // every type from Moodle 5.3, also for an assignment core penalises.
         $knowspenalty = compat::unified() || $this->cm->modname === 'forum';
-        $classpct = $knowspenalty ? (int) ($this->adapter->calculate_late_penalty($userid, $classdue)['percentage'] ?? 0) : 0;
-        $newpct = $knowspenalty ? (int) ($this->adapter->calculate_late_penalty($userid, $effective)['percentage'] ?? 0) : 0;
+        $classpct = $knowspenalty ? (int) ($this->adapter->predict_late_penalty($userid, $classdue)['percentage'] ?? 0) : 0;
+        $newpct = $knowspenalty ? (int) ($this->adapter->predict_late_penalty($userid, $effective)['percentage'] ?? 0) : 0;
         $time = self::format_setting(self::TYPE_DATETIME, $submitted);
         $lateagainstclass = $classdue > 0 && $submitted > $classdue;
 
@@ -378,8 +378,7 @@ class student_dates {
             }
         } else {
             $result['tone'] = 'warning';
-            $days = (int) ceil(($submitted - $effective) / DAYSECS);
-            $a = ['time' => $time, 'days' => $days, 'pct' => $newpct, 'was' => $classpct];
+            $a = ['time' => $time, 'late' => self::format_lateness($submitted - $effective), 'pct' => $newpct, 'was' => $classpct];
             if ($ext > 0 && $knowspenalty && $classpct > 0 && $newpct > 0 && $newpct !== $classpct) {
                 $result['title'] = get_string('dates_status_extended_late_title', 'local_unifiedgrader', $newpct);
                 $result['body'] = get_string('dates_status_extended_late_body', 'local_unifiedgrader', $a);
@@ -736,6 +735,30 @@ class student_dates {
     }
 
     // Values.
+
+    /**
+     * How late work is, in the words of the marking panel's late label.
+     *
+     * Whole days and hours; minutes only for work less than a day late.
+     *
+     * @param int $seconds Seconds after the due date.
+     * @return string Such as "6 days 23 hours".
+     */
+    private static function format_lateness(int $seconds): string {
+        $days = intdiv($seconds, DAYSECS);
+        $amounts = [
+            'day' => $days,
+            'hour' => intdiv($seconds % DAYSECS, HOURSECS),
+            'min' => $days > 0 ? 0 : intdiv($seconds % HOURSECS, MINSECS),
+        ];
+        $parts = [];
+        foreach ($amounts as $unit => $amount) {
+            if ($amount > 0) {
+                $parts[] = get_string('late_' . $unit . ($amount === 1 ? '' : 's'), 'local_unifiedgrader', $amount);
+            }
+        }
+        return $parts ? implode(' ', $parts) : get_string('late_lessthanmin', 'local_unifiedgrader');
+    }
 
     /**
      * The kind of value a setting holds.

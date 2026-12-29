@@ -261,6 +261,32 @@ abstract class base_adapter {
     }
 
     /**
+     * The late penalty a student gets under a due date, whoever takes it off.
+     *
+     * For telling the teacher what will happen. calculate_late_penalty() gives
+     * only the penalty this plugin itself has to apply.
+     *
+     * @param int $userid The student user ID.
+     * @param int|null $duedate A due date to test instead of the student's effective one.
+     * @return array|null ['percentage' => int, 'dayslate' => int], or null.
+     */
+    public function predict_late_penalty(int $userid, ?int $duedate = null): ?array {
+        return $this->calculate_late_penalty($userid, $duedate);
+    }
+
+    /**
+     * Whether this activity's late penalty is one of this plugin's penalty rows.
+     *
+     * Tells the grader to show it from the penalty list, and to ignore any late
+     * penalty figure from elsewhere.
+     *
+     * @return bool
+     */
+    public function late_penalty_is_row(): bool {
+        return \local_unifiedgrader\penalty\compat::late_penalty_is_row($this->get_type());
+    }
+
+    /**
      * When the student's work counts as submitted, for deciding whether it was late.
      *
      * @param int $userid The student user ID.
